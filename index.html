@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My School v1.1.3</title>
+  <title>My School v1.1.4</title>
   <style>
     :root[data-theme="dark"] {
       --bg: #0e1117;
@@ -863,8 +863,8 @@
       </div>
 
       <div style="margin-top: 12px;">
-        <label class="muted">YouTube / TikTok / Google Drive / Video Link (post.video)</label>
-        <input id="postVideoLinkInput" type="text" placeholder="https://youtu.be/... | https://vt.tiktok.com/... | https://drive.google.com/..." style="margin-top: 4px;" oninput="onVideoLinkChanged()" />
+        <label class="muted">YouTube / TikTok / Google Drive / MEGA / Video Link (post.video)</label>
+        <input id="postVideoLinkInput" type="text" placeholder="https://mega.nz/file/...#key | https://youtu.be/... | https://vt.tiktok.com/..." style="margin-top: 4px;" oninput="onVideoLinkChanged()" />
         <div id="videoLinkStatusHint" class="muted" style="margin-top: 4px;"></div>
       </div>
 
@@ -876,7 +876,7 @@
           📷 Camera ရိုက်မယ်
         </button>
       </div>
-      <p id="pickedFileLabel" class="muted" style="margin-top: 6px;">ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / Video Link)</p>
+      <p id="pickedFileLabel" class="muted" style="margin-top: 6px;">ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / MEGA / Video Link)</p>
 
       <div id="pickedPreview" class="media-frame" style="display: none;"></div>
 
@@ -974,7 +974,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "1.1.3";
+    const APP_VERSION = "1.1.4";
     const DEFAULT_CLOUD_DB_URL = "https://hlaing-akayi-garden-preschool-default-rtdb.asia-southeast1.firebasedatabase.app";
     const SUPABASE_URL = "https://eemviieoahzcpprluorm.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vfkHDfGlGM2Arp7lQw2C3w__jxaYaof";
@@ -1067,15 +1067,55 @@
       const u = String(rawUrl || "").trim();
       if (!u) return "";
       if (/^(https?:\/\/|data:|blob:)/i.test(u)) return u;
-      if (/^(youtu\.be|www\.youtube\.com|youtube\.com|m\.youtube\.com|music\.youtube\.com|www\.tiktok\.com|tiktok\.com|m\.tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com|drive\.google\.com|docs\.google\.com|res\.cloudinary\.com)/i.test(u)) {
+      if (/^(youtu\.be|www\.youtube\.com|youtube\.com|m\.youtube\.com|music\.youtube\.com|www\.tiktok\.com|tiktok\.com|m\.tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com|drive\.google\.com|docs\.google\.com|res\.cloudinary\.com|mega\.nz|www\.mega\.nz|mega\.co\.nz|www\.mega\.co\.nz|mega\.io|www\.mega\.io)/i.test(u)) {
         return "https://" + u;
       }
       return u;
     }
 
+    function isMegaUrl(rawUrl) {
+      const u = normalizeInputUrl(rawUrl);
+      return /^https?:\/\/(?:www\.)?mega\.(?:nz|co\.nz|io)\//i.test(u);
+    }
+
+    function parseMegaLink(rawUrl) {
+      const clean = normalizeInputUrl(rawUrl);
+      if (!isMegaUrl(clean)) return null;
+      const hasHashKey = clean.includes("#") && clean.split("#")[1].trim().length > 0;
+      const isFolder = /\/folder\//i.test(clean) || /#F!/i.test(clean);
+      return {
+        kind: "mega",
+        rawUrl: clean,
+        hasHashKey,
+        isFolder
+      };
+    }
+
+    function renderMegaLinkBlock(rawUrl) {
+      const info = parseMegaLink(rawUrl);
+      if (!info) return "";
+      const safeUrl = esc(info.rawUrl);
+      const typeLabel = info.isFolder ? "MEGA Folder" : "MEGA File";
+      const keyWarning = info.hasHashKey
+        ? `<div class="muted" style="margin-top:6px; color: var(--ok);">✓ Decryption key ပါဝင်သည် — MEGA APK ရှိရှိ မရှိရှိ Browser/App မှ ဖွင့်ကြည့်နိုင်ပါသည်။</div>`
+        : `<div class="muted" style="margin-top:6px; color: var(--warn);">⚠ Decryption key (#) မပါနေပါ — Link အပြည့်အစုံ မဟုတ်ရင် ဖွင့်မရနိုင်ပါ။</div>`;
+
+      return `
+        <div class="code-box" style="margin-top:8px;">
+          <div>☁️ ${esc(typeLabel)}: ${safeUrl}</div>
+          <div class="row-wrap" style="margin-top:8px;">
+            <a class="btn-link btn-primary btn-sm" href="${safeUrl}" target="_blank" rel="noopener noreferrer">▶ MEGA ဖွင့်ကြည့်မယ်</a>
+            <button class="btn-sm" onclick="copyExternalLink('${safeUrl}')">📋 Copy</button>
+          </div>
+          ${keyWarning}
+        </div>
+      `;
+    }
+
     function optimizeFastVideoUrl(url) {
       const u = normalizeInputUrl(url);
       if (!u) return "";
+      if (isMegaUrl(u)) return u;
       if (u.includes("res.cloudinary.com") && u.includes("/video/upload/") && !u.includes("/video/upload/q_auto")) {
         return u.replace("/video/upload/", "/video/upload/q_auto,f_auto/");
       }
@@ -1084,7 +1124,7 @@
 
     function getVideoPosterUrl(url) {
       const u = normalizeInputUrl(url || "");
-      if (!u || u.startsWith("blob:") || u.startsWith("data:")) return "";
+      if (!u || u.startsWith("blob:") || u.startsWith("data:") || isMegaUrl(u)) return "";
       if (u.includes("res.cloudinary.com") && u.includes("/video/upload/")) {
         return u
           .replace("/video/upload/q_auto,f_auto/", "/video/upload/so_1,w_640,f_jpg/")
@@ -1318,6 +1358,17 @@
       const u = normalizeInputUrl(rawUrl);
       if (!u) return null;
 
+      if (isMegaUrl(u)) {
+        const megaInfo = parseMegaLink(u);
+        return {
+          kind: "mega",
+          label: megaInfo?.isFolder ? "MEGA Folder" : "MEGA File",
+          embedUrl: "",
+          rawUrl: u,
+          hasHashKey: Boolean(megaInfo?.hasHashKey)
+        };
+      }
+
       const ytMatch =
         u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/) ||
         u.match(/[?&]v=([A-Za-z0-9_-]{6,})/);
@@ -1403,7 +1454,7 @@
           <div>🎵 TikTok Link: ${safeUrl}</div>
           <div class="row-wrap" style="margin-top:8px;">
             <a class="btn-link btn-primary btn-sm" href="${safeUrl}" target="_blank" rel="noopener noreferrer">▶ TikTok ဖွင့်ကြည့်မယ်</a>
-            <button class="btn-sm" onclick="copyTikTokLink('${safeUrl}')">📋 Copy</button>
+            <button class="btn-sm" onclick="copyExternalLink('${safeUrl}')">📋 Copy</button>
           </div>
           <div class="muted" style="margin-top:6px;">
             Short link (vt.tiktok.com) ဖြစ်ပါက ခလုတ်နှိပ်ပြီး TikTok App/Browser တွင် ကြည့်ရှုနိုင်ပါသည်။
@@ -1412,7 +1463,7 @@
       `;
     }
 
-    function copyTikTokLink(url) {
+    function copyExternalLink(url) {
       const clean = normalizeInputUrl(url);
       if (!clean) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -2429,7 +2480,7 @@
       document.getElementById("videoLinkStatusHint").textContent = "";
       document.getElementById("postDescInput").value = "";
       document.getElementById("postVisibilitySelect").value = "public";
-      document.getElementById("pickedFileLabel").textContent = "ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / Video Link)";
+      document.getElementById("pickedFileLabel").textContent = "ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / MEGA / Video Link)";
       const prev = document.getElementById("pickedPreview");
       prev.style.display = "none";
       prev.innerHTML = "";
@@ -2482,7 +2533,11 @@
       const parsed = parseVideoLink(normalized);
 
       if (hintEl && parsed) {
-        if (parsed.kind === "tiktok_link") {
+        if (parsed.kind === "mega") {
+          hintEl.textContent = parsed.hasHashKey
+            ? "✓ MEGA Link အပြည့်အစုံ — MEGA APK ရှိရှိ မရှိရှိ Browser/App မှ ဖွင့်ကြည့်နိုင်မည်"
+            : "⚠ MEGA Link တွင် decryption key (#) မပါနေပါ — Link အပြည့်အစုံ ထည့်ပါ";
+        } else if (parsed.kind === "tiktok_link") {
           hintEl.textContent = "✓ TikTok Short Link — Post ထဲ ဖွင့်ကြည့်ခလုတ်နှင့် သိမ်းပေးမည်";
         } else {
           hintEl.textContent = `✓ ${parsed.label} ကြည့်ရှုရန် အဆင်သင့်ဖြစ်ပါပြီ`;
@@ -2499,7 +2554,7 @@
       } else if (parsed.kind === "tiktok") {
         prev.style.display = "block";
         prev.innerHTML = `<iframe src="${esc(parsed.embedUrl)}" allowfullscreen style="height:460px;"></iframe>`;
-      } else if (parsed.kind === "tiktok_link") {
+      } else if (parsed.kind === "mega" || parsed.kind === "tiktok_link") {
         prev.style.display = "none";
         prev.innerHTML = "";
       } else if (parsed.kind === "video_url") {
@@ -2602,7 +2657,7 @@
       try {
         let mediaId = "";
         let uploadedUrl = videoLink ? optimizeFastVideoUrl(videoLink) : "";
-        let mediaType = videoLink ? "video" : pickedMedia.type;
+        let mediaType = videoLink ? (isMegaUrl(videoLink) ? "mega" : "video") : pickedMedia.type;
 
         if (pickedMedia.file && pickedMedia.type !== "none") {
           mediaId = "media_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
@@ -2638,7 +2693,7 @@
           mediaId,
           mediaDataUrl: pickedMedia.dataUrl || "",
           mediaUrl: uploadedUrl,
-          video: mediaType === "video" || videoLink ? uploadedUrl : "",
+          video: mediaType === "video" || mediaType === "mega" || videoLink ? uploadedUrl : "",
           durationSec: pickedMedia.durationSec || 0,
           likes: 0,
           hearts: 0,
@@ -2691,7 +2746,7 @@
       const nextDesc = prompt("အသေးစိတ် စာသား ပြင်ဆင်ရန်:", p.desc || "");
       if (nextDesc === null) return;
 
-      const nextVideo = prompt("Video Link (post.video) ပြင်ဆင်ရန်:", p.video || p.mediaUrl || "");
+      const nextVideo = prompt("MEGA / Video Link (post.video) ပြင်ဆင်ရန်:", p.video || p.mediaUrl || "");
       if (nextVideo === null) return;
 
       const cleanVideo = normalizeInputUrl(nextVideo);
@@ -2700,7 +2755,11 @@
       if (cleanVideo) {
         p.video = optimizeFastVideoUrl(cleanVideo);
         p.mediaUrl = p.video;
-        if (!p.mediaType || p.mediaType === "none") p.mediaType = "video";
+        if (isMegaUrl(cleanVideo)) {
+          p.mediaType = "mega";
+        } else if (!p.mediaType || p.mediaType === "none") {
+          p.mediaType = "video";
+        }
       }
       p.edited = true;
 
@@ -2867,6 +2926,9 @@
 
       if (directVideo) {
         const parsed = parseVideoLink(remoteUrl);
+        if (parsed && parsed.kind === "mega") {
+          return renderMegaLinkBlock(parsed.rawUrl);
+        }
         if (parsed && parsed.kind === "youtube") {
           return renderYouTubeIframe(parsed.embedUrl);
         }
@@ -2895,6 +2957,9 @@
       }
 
       const parsed = parseVideoLink(remoteUrl || fallbackLocalUrl);
+      if (parsed && parsed.kind === "mega") {
+        return renderMegaLinkBlock(parsed.rawUrl);
+      }
       if (parsed && parsed.kind === "youtube") {
         return renderYouTubeIframe(parsed.embedUrl);
       }
