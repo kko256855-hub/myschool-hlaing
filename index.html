@@ -864,7 +864,7 @@
 
       <div style="margin-top: 12px;">
         <label class="muted">YouTube / TikTok / Google Drive / MEGA / Video Link (post.video)</label>
-        <input id="postVideoLinkInput" type="text" placeholder="https://mega.nz/file/...#key | https://youtu.be/... | https://vt.tiktok.com/..." style="margin-top: 4px;" oninput="onVideoLinkChanged()" />
+        <input id="postVideoLinkInput" type="text" placeholder="https://mega.nz/file/...#key | https://drive.google.com/... | https://youtu.be/..." style="margin-top: 4px;" oninput="onVideoLinkChanged()" />
         <div id="videoLinkStatusHint" class="muted" style="margin-top: 4px;"></div>
       </div>
 
@@ -876,7 +876,7 @@
           📷 Camera ရိုက်မယ်
         </button>
       </div>
-      <p id="pickedFileLabel" class="muted" style="margin-top: 6px;">ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / MEGA / Video Link)</p>
+      <p id="pickedFileLabel" class="muted" style="margin-top: 6px;">ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / MEGA / Drive / Video Link)</p>
 
       <div id="pickedPreview" class="media-frame" style="display: none;"></div>
 
@@ -1132,6 +1132,45 @@
             <button class="btn-sm" onclick="copyExternalLink('${safeUrl}')">📋 Copy</button>
           </div>
           ${keyWarning}
+        </div>
+      `;
+    }
+
+    function getDriveThumbnailDataUrl(fileId = "") {
+      const subText = fileId ? `ID: ${fileId.slice(0, 14)}...` : "Tap to open in Browser / Drive App";
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+          <defs>
+            <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#161b22"/>
+              <stop offset="100%" stop-color="#1a7f37"/>
+            </linearGradient>
+          </defs>
+          <rect width="800" height="450" fill="url(#g)"/>
+          <circle cx="400" cy="195" r="64" fill="rgba(0,0,0,0.42)" stroke="#ffffff" stroke-width="4"/>
+          <polygon points="382,165 382,225 436,195" fill="#ffffff"/>
+          <text x="400" y="310" text-anchor="middle" fill="#ffffff" font-size="34" font-family="sans-serif" font-weight="700">GOOGLE DRIVE</text>
+          <text x="400" y="352" text-anchor="middle" fill="#e6edf3" font-size="20" font-family="sans-serif">${subText}</text>
+        </svg>
+      `.trim();
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    function renderGoogleDriveBlock(rawUrl, fileId = "") {
+      const clean = normalizeInputUrl(rawUrl);
+      const safeUrl = esc(clean);
+      const thumbSrc = esc(getDriveThumbnailDataUrl(fileId));
+      return `
+        <div class="media-frame" onclick="openExternalUrlSafe('${safeUrl}')" style="cursor:pointer;">
+          <img src="${thumbSrc}" alt="Google Drive preview" />
+        </div>
+        <div class="code-box" style="margin-top:8px;">
+          <div>📁 Google Drive: ${safeUrl}</div>
+          <div class="row-wrap" style="margin-top:8px;">
+            <a class="btn-link btn-ok btn-sm" href="${safeUrl}" target="_blank" rel="noopener noreferrer">▶ Drive ဖွင့်ကြည့်မယ်</a>
+            <button class="btn-sm" onclick="copyExternalLink('${safeUrl}')">📋 Copy</button>
+          </div>
+          <div class="muted" style="margin-top:6px; color: var(--ok);">✓ Drive App / Browser မှ တိုက်ရိုက်ဖွင့်ကြည့်နိုင်ပါသည်။</div>
         </div>
       `;
     }
@@ -1432,6 +1471,7 @@
         return {
           kind: "gdrive",
           label: "Google Drive File",
+          fileId: gdMatch[1],
           embedUrl: `https://drive.google.com/file/d/${gdMatch[1]}/preview`,
           rawUrl: u
         };
@@ -2504,7 +2544,7 @@
       document.getElementById("videoLinkStatusHint").textContent = "";
       document.getElementById("postDescInput").value = "";
       document.getElementById("postVisibilitySelect").value = "public";
-      document.getElementById("pickedFileLabel").textContent = "ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / MEGA / Video Link)";
+      document.getElementById("pickedFileLabel").textContent = "ဖိုင် မရွေးရသေးပါ (Gallery / Camera / Cloudinary / MEGA / Drive / Video Link)";
       const prev = document.getElementById("pickedPreview");
       prev.style.display = "none";
       prev.innerHTML = "";
@@ -2561,6 +2601,8 @@
           hintEl.textContent = parsed.hasHashKey
             ? "✓ MEGA Link အပြည့်အစုံ — MEGA APK ရှိရှိ မရှိရှိ Browser/App မှ ဖွင့်ကြည့်နိုင်မည်"
             : "⚠ MEGA Link တွင် decryption key (#) မပါနေပါ — Link အပြည့်အစုံ ထည့်ပါ";
+        } else if (parsed.kind === "gdrive") {
+          hintEl.textContent = "✓ Google Drive Link — Drive App / Browser မှ ဖွင့်ကြည့်နိုင်မည် (Card Preview)";
         } else if (parsed.kind === "tiktok_link") {
           hintEl.textContent = "✓ TikTok Short Link — Post ထဲ ဖွင့်ကြည့်ခလုတ်နှင့် သိမ်းပေးမည်";
         } else {
@@ -2574,7 +2616,7 @@
         prev.innerHTML = renderYouTubeIframe(parsed.embedUrl).replace('<div class="media-frame">', '').replace(/<\/div>\s*$/, '');
       } else if (parsed.kind === "gdrive") {
         prev.style.display = "block";
-        prev.innerHTML = `<iframe src="${esc(parsed.embedUrl)}" allowfullscreen></iframe>`;
+        prev.innerHTML = `<img src="${esc(getDriveThumbnailDataUrl(parsed.fileId || ""))}" alt="Google Drive preview" />`;
       } else if (parsed.kind === "tiktok") {
         prev.style.display = "block";
         prev.innerHTML = `<iframe src="${esc(parsed.embedUrl)}" allowfullscreen style="height:460px;"></iframe>`;
@@ -2774,7 +2816,7 @@
       const nextDesc = prompt("အသေးစိတ် စာသား ပြင်ဆင်ရန်:", p.desc || "");
       if (nextDesc === null) return;
 
-      const nextVideo = prompt("MEGA / Video Link (post.video) ပြင်ဆင်ရန်:", p.video || p.mediaUrl || "");
+      const nextVideo = prompt("MEGA / Drive / Video Link (post.video) ပြင်ဆင်ရန်:", p.video || p.mediaUrl || "");
       if (nextVideo === null) return;
 
       const cleanVideo = normalizeInputUrl(nextVideo);
@@ -2961,7 +3003,7 @@
           return renderYouTubeIframe(parsed.embedUrl);
         }
         if (parsed && parsed.kind === "gdrive") {
-          return `<div class="media-frame"><iframe src="${esc(parsed.embedUrl)}" allowfullscreen></iframe></div>`;
+          return renderGoogleDriveBlock(parsed.rawUrl, parsed.fileId || "");
         }
         if (parsed && parsed.kind === "tiktok") {
           return renderTikTokLinkBlock(parsed.rawUrl, parsed.videoId);
@@ -2992,7 +3034,7 @@
         return renderYouTubeIframe(parsed.embedUrl);
       }
       if (parsed && parsed.kind === "gdrive") {
-        return `<div class="media-frame"><iframe src="${esc(parsed.embedUrl)}" allowfullscreen></iframe></div>`;
+        return renderGoogleDriveBlock(parsed.rawUrl, parsed.fileId || "");
       }
       if (parsed && parsed.kind === "tiktok") {
         return renderTikTokLinkBlock(parsed.rawUrl, parsed.videoId);
