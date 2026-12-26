@@ -312,6 +312,19 @@
     .media-frame iframe { height: 250px; }
     .media-frame img, .media-frame video { object-fit: contain; }
 
+    .media-frame.provider-card {
+      width: 100%;
+      min-height: 240px;
+    }
+    .media-frame.provider-card img {
+      width: 100%;
+      height: 280px;
+      max-height: none;
+      object-fit: cover;
+      display: block;
+      cursor: pointer;
+    }
+
     .lightbox-bg {
       position: fixed;
       inset: 0;
@@ -1196,15 +1209,26 @@
       );
     }
 
-    function renderMegaLinkBlock(rawUrl, category = "") {
+    function getDriveOriginalThumbUrl(fileId = "") {
+      if (!fileId) return "";
+      return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1200`;
+    }
+
+    function renderMegaLinkBlock(rawUrl, category = "", customPosterUrl = "") {
       const info = parseMegaLink(rawUrl);
       if (!info) return "";
       const safeUrl = esc(info.rawUrl);
-      const thumbSrc = esc(getMegaThumbnailDataUrl(info.isFolder, category));
+      const fallbackSvg = esc(getMegaThumbnailDataUrl(info.isFolder, category));
+      const primaryThumb = esc(customPosterUrl || fallbackSvg);
 
       return `
-        <div class="media-frame" onclick="openExternalUrlSafe('${safeUrl}')" style="cursor:pointer;">
-          <img src="${thumbSrc}" alt="MEGA preview" />
+        <div class="media-frame provider-card" onclick="openExternalUrlSafe('${safeUrl}')">
+          <img
+            src="${primaryThumb}"
+            alt="MEGA preview"
+            loading="lazy"
+            onerror="if (this.dataset.fb !== '1') { this.dataset.fb = '1'; this.src = '${fallbackSvg}'; }"
+          />
         </div>
         <div class="row-wrap" style="margin-top:8px;">
           <a class="btn-link btn-primary btn-sm" href="${safeUrl}" target="_blank" rel="noopener noreferrer">▶ MEGA ဖွင့်ကြည့်မယ်</a>
@@ -1218,13 +1242,20 @@
       return getProviderCharacterThumbnailDataUrl("drive", category, subText);
     }
 
-    function renderGoogleDriveBlock(rawUrl, fileId = "", category = "") {
+    function renderGoogleDriveBlock(rawUrl, fileId = "", category = "", customPosterUrl = "") {
       const clean = normalizeInputUrl(rawUrl);
       const safeUrl = esc(clean);
-      const thumbSrc = esc(getDriveThumbnailDataUrl(fileId, category));
+      const fallbackSvg = esc(getDriveThumbnailDataUrl(fileId, category));
+      const primaryThumb = esc(customPosterUrl || getDriveOriginalThumbUrl(fileId) || fallbackSvg);
+
       return `
-        <div class="media-frame" onclick="openExternalUrlSafe('${safeUrl}')" style="cursor:pointer;">
-          <img src="${thumbSrc}" alt="Google Drive preview" />
+        <div class="media-frame provider-card" onclick="openExternalUrlSafe('${safeUrl}')">
+          <img
+            src="${primaryThumb}"
+            alt="Google Drive preview"
+            loading="lazy"
+            onerror="if (this.dataset.fb !== '1') { this.dataset.fb = '1'; this.src = '${fallbackSvg}'; }"
+          />
         </div>
         <div class="row-wrap" style="margin-top:8px;">
           <a class="btn-link btn-ok btn-sm" href="${safeUrl}" target="_blank" rel="noopener noreferrer">▶ Drive ဖွင့်ကြည့်မယ်</a>
@@ -2674,8 +2705,10 @@
         prev.style.display = "block";
         prev.innerHTML = renderYouTubeIframe(parsed.embedUrl).replace('<div class="media-frame">', '').replace(/<\/div>\s*$/, '');
       } else if (parsed.kind === "gdrive") {
+        const fbSvg = esc(getDriveThumbnailDataUrl(parsed.fileId || "", selectedCat));
+        const origThumb = esc(getDriveOriginalThumbUrl(parsed.fileId || "") || fbSvg);
         prev.style.display = "block";
-        prev.innerHTML = `<img src="${esc(getDriveThumbnailDataUrl(parsed.fileId || "", selectedCat))}" alt="Google Drive preview" />`;
+        prev.innerHTML = `<img src="${origThumb}" alt="Google Drive preview" onerror="if (this.dataset.fb !== '1') { this.dataset.fb = '1'; this.src = '${fbSvg}'; }" />`;
       } else if (parsed.kind === "tiktok") {
         prev.style.display = "block";
         prev.innerHTML = `<iframe src="${esc(parsed.embedUrl)}" allowfullscreen style="height:460px;"></iframe>`;
@@ -3040,6 +3073,7 @@
 
     async function renderMediaBlock(p) {
       const directVideo = p.video || (p.post && p.post.video) || "";
+      const posterOverride = p.poster || p.thumbnail || p.coverUrl || "";
       const localBlobUrl = p.mediaId ? await getMediaObjectUrl(p.mediaId, "") : "";
       const fallbackLocalUrl = localBlobUrl || p.mediaDataUrl || "";
       const remoteUrl = optimizeFastVideoUrl(directVideo || p.mediaUrl || "");
@@ -3057,13 +3091,13 @@
       if (directVideo) {
         const parsed = parseVideoLink(remoteUrl);
         if (parsed && parsed.kind === "mega") {
-          return renderMegaLinkBlock(parsed.rawUrl, cat);
+          return renderMegaLinkBlock(parsed.rawUrl, cat, posterOverride);
         }
         if (parsed && parsed.kind === "youtube") {
           return renderYouTubeIframe(parsed.embedUrl);
         }
         if (parsed && parsed.kind === "gdrive") {
-          return renderGoogleDriveBlock(parsed.rawUrl, parsed.fileId || "", cat);
+          return renderGoogleDriveBlock(parsed.rawUrl, parsed.fileId || "", cat, posterOverride);
         }
         if (parsed && parsed.kind === "tiktok") {
           return renderTikTokLinkBlock(parsed.rawUrl, parsed.videoId);
@@ -3088,13 +3122,13 @@
 
       const parsed = parseVideoLink(remoteUrl || fallbackLocalUrl);
       if (parsed && parsed.kind === "mega") {
-        return renderMegaLinkBlock(parsed.rawUrl, cat);
+        return renderMegaLinkBlock(parsed.rawUrl, cat, posterOverride);
       }
       if (parsed && parsed.kind === "youtube") {
         return renderYouTubeIframe(parsed.embedUrl);
       }
       if (parsed && parsed.kind === "gdrive") {
-        return renderGoogleDriveBlock(parsed.rawUrl, parsed.fileId || "", cat);
+        return renderGoogleDriveBlock(parsed.rawUrl, parsed.fileId || "", cat, posterOverride);
       }
       if (parsed && parsed.kind === "tiktok") {
         return renderTikTokLinkBlock(parsed.rawUrl, parsed.videoId);
