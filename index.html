@@ -1091,16 +1091,40 @@
       };
     }
 
+    function getMegaThumbnailDataUrl(isFolder = false) {
+      const title = isFolder ? "MEGA FOLDER" : "MEGA VIDEO";
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+          <defs>
+            <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#161b22"/>
+              <stop offset="100%" stop-color="#2f81f7"/>
+            </linearGradient>
+          </defs>
+          <rect width="800" height="450" fill="url(#g)"/>
+          <circle cx="400" cy="195" r="64" fill="rgba(0,0,0,0.45)" stroke="#ffffff" stroke-width="4"/>
+          <polygon points="382,165 382,225 436,195" fill="#ffffff"/>
+          <text x="400" y="310" text-anchor="middle" fill="#ffffff" font-size="34" font-family="sans-serif" font-weight="700">${title}</text>
+          <text x="400" y="352" text-anchor="middle" fill="#e6edf3" font-size="20" font-family="sans-serif">Tap to open in Browser / MEGA App</text>
+        </svg>
+      `.trim();
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
     function renderMegaLinkBlock(rawUrl) {
       const info = parseMegaLink(rawUrl);
       if (!info) return "";
       const safeUrl = esc(info.rawUrl);
       const typeLabel = info.isFolder ? "MEGA Folder" : "MEGA File";
+      const thumbSrc = esc(getMegaThumbnailDataUrl(info.isFolder));
       const keyWarning = info.hasHashKey
         ? `<div class="muted" style="margin-top:6px; color: var(--ok);">✓ Decryption key ပါဝင်သည် — MEGA APK ရှိရှိ မရှိရှိ Browser/App မှ ဖွင့်ကြည့်နိုင်ပါသည်။</div>`
         : `<div class="muted" style="margin-top:6px; color: var(--warn);">⚠ Decryption key (#) မပါနေပါ — Link အပြည့်အစုံ မဟုတ်ရင် ဖွင့်မရနိုင်ပါ။</div>`;
 
       return `
+        <div class="media-frame" onclick="openExternalUrlSafe('${safeUrl}')" style="cursor:pointer;">
+          <img src="${thumbSrc}" alt="${esc(typeLabel)} preview" />
+        </div>
         <div class="code-box" style="margin-top:8px;">
           <div>☁️ ${esc(typeLabel)}: ${safeUrl}</div>
           <div class="row-wrap" style="margin-top:8px;">
@@ -2554,7 +2578,11 @@
       } else if (parsed.kind === "tiktok") {
         prev.style.display = "block";
         prev.innerHTML = `<iframe src="${esc(parsed.embedUrl)}" allowfullscreen style="height:460px;"></iframe>`;
-      } else if (parsed.kind === "mega" || parsed.kind === "tiktok_link") {
+      } else if (parsed.kind === "mega") {
+        const isFolder = /\/folder\//i.test(parsed.rawUrl) || /#F!/i.test(parsed.rawUrl);
+        prev.style.display = "block";
+        prev.innerHTML = `<img src="${esc(getMegaThumbnailDataUrl(isFolder))}" alt="MEGA preview" />`;
+      } else if (parsed.kind === "tiktok_link") {
         prev.style.display = "none";
         prev.innerHTML = "";
       } else if (parsed.kind === "video_url") {
