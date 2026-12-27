@@ -1021,6 +1021,20 @@
     </div>
   </div>
 
+  <div id="onlineUsersModal" class="modal-bg" onclick="closeOnlineUsersModal()">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div class="row">
+        <h3 id="onlineUsersTitle" style="font-size: 16px;">🟢 Online ရှိသူများ</h3>
+        <button type="button" class="btn-sm" onclick="closeOnlineUsersModal()">✕</button>
+      </div>
+      <div id="onlineUsersListBox" style="margin-top: 12px; max-height: 60vh; overflow-y: auto;"></div>
+      <div class="row" style="margin-top: 12px; justify-content: flex-end;">
+        <button type="button" class="btn-sm" onclick="refreshOnlineUsersModal()">🔄 Refresh</button>
+        <button type="button" class="btn-primary btn-sm" onclick="closeOnlineUsersModal()">ပိတ်မယ်</button>
+      </div>
+    </div>
+  </div>
+
   <nav class="bottom-nav">
     <button class="nav-item active" id="nav-feed" onclick="openPage('feed')">
       <span>🏠</span>
@@ -2079,14 +2093,16 @@
         if (!src || typeof src !== "object") continue;
         for (const [key, val] of Object.entries(src)) {
           if (!val || typeof val !== "object") continue;
-          const uid = val.userId || key;
+          const uid = String(val.userId || key || "").trim();
+          if (!uid) continue;
           const prev = merged[uid];
           const prevTs = Number(prev?.updatedAt || 0);
           const nextTs = Number(val?.updatedAt || 0);
           if (!prev || nextTs >= prevTs) {
+            const rawName = String(val.name || "").trim();
             merged[uid] = {
               userId: uid,
-              name: val.name || uid,
+              name: rawName || uid,
               online: Boolean(val.online),
               updatedAt: nextTs || Date.now(),
               timeLabel: val.timeLabel || ""
@@ -2240,10 +2256,11 @@
       const selfRole = appData.isOwner ? "Owner" : "Member";
       const selfPhone = appData.profile.phone ? ` • 📞 ${esc(appData.profile.phone)}` : "";
       const selfOnline = isUserOnline(appData.userId, appData.profile.name);
+      const selfDisplay = (appData.profile?.name || "").trim() || appData.userId;
       const selfHtml = `
         <div class="chat-bubble" style="margin-bottom: 8px;">
           <div class="row">
-            <strong>${esc(appData.profile.name || appData.userId)} (You)</strong>
+            <strong>${esc(selfDisplay)} (You)</strong>
             <span class="badge ${appData.isOwner ? "owner" : ""}">${selfRole}</span>
           </div>
           <div class="muted" style="margin-top: 3px;">ID: ${esc(appData.userId)} • ${selfOnline ? "🟢 Active" : "Offline"}${selfPhone}</div>
@@ -2253,11 +2270,12 @@
       const friendsHtml = (appData.friends || []).map(f => {
         const cleanPhone = String(f.phone || "").replace(/[^0-9+]/g, "");
         const online = isUserOnline(f.id, f.name);
+        const fLabel = (f.name || "").trim() || f.id;
         return `
           <div class="chat-bubble" style="margin-bottom: 8px;">
             <div class="row">
               <div>
-                <strong>${esc(f.name || f.id)}</strong>
+                <strong>${esc(fLabel)}</strong>
                 <div class="muted">ID: ${esc(f.id)} • ${online ? "🟢 Active" : "Offline"}${f.phone ? ` • ${esc(f.phone)}` : ""}</div>
               </div>
               <div class="row-wrap">
@@ -2419,9 +2437,10 @@
       if (!appData.userId) return;
       const now = Date.now();
       const isOnlineNow = !forceOffline && Boolean(appData.activeStatusOn) && document.visibilityState !== "hidden";
+      const selfLabel = (appData.profile?.name || "").trim() || appData.userId;
       const entry = {
         userId: appData.userId,
-        name: appData.profile?.name || appData.userId,
+        name: selfLabel,
         online: isOnlineNow,
         updatedAt: now,
         timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -2602,6 +2621,10 @@
       }
       renderTopActiveStrip();
       renderFriendsAndChat();
+      const onlineModal = document.getElementById("onlineUsersModal");
+      if (onlineModal && onlineModal.classList.contains("open")) {
+        renderOnlineUsersModalContent();
+      }
     });
 
     window.addEventListener("pagehide", () => {
@@ -3447,10 +3470,13 @@
       const usersById = new Map();
 
       if (appData.userId) {
-        usersById.set(appData.userId, {
-          userId: appData.userId,
-          name: appData.profile?.name || appData.userId || "You",
-          online: Boolean(appData.activeStatusOn) && document.visibilityState !== "hidden",
+        const selfName = (appData.profile?.name || "").trim();
+        const selfLabel = selfName || String(appData.userId);
+        const selfOnline = Boolean(appData.activeStatusOn) && document.visibilityState !== "hidden";
+        usersById.set(String(appData.userId), {
+          userId: String(appData.userId),
+          name: selfLabel,
+          online: selfOnline,
           updatedAt: now,
           isSelf: true
         });
@@ -3458,46 +3484,125 @@
 
       for (const key of Object.keys(map)) {
         const item = map[key];
-        if (!item) continue;
-        const uid = item.userId || key;
-        if (uid === appData.userId) continue;
-        const fresh = (now - Number(item.updatedAt || 0)) < PRESENCE_STALE_MS;
-        usersById.set(uid, {
-          userId: uid,
-          name: item.name || uid,
-          online: Boolean(item.online) && fresh,
-          updatedAt: Number(item.updatedAt || 0),
-          isSelf: false
-        });
+        if (!item || typeof item !== "object") continue;
+        const uid = String(item.userId || key || "").trim();
+        if (!uid || uid === String(appData.userId || "")) continue;
+        const updatedAt = Number(item.updatedAt || 0);
+        const fresh = updatedAt > 0 && (now - updatedAt) < PRESENCE_STALE_MS;
+        const rawName = (item.name || item.profileName || "").trim();
+        const label = rawName || uid;
+        const existing = usersById.get(uid);
+        if (!existing || updatedAt >= existing.updatedAt) {
+          usersById.set(uid, {
+            userId: uid,
+            name: label,
+            online: Boolean(item.online) && fresh,
+            updatedAt,
+            isSelf: false
+          });
+        }
       }
 
       const allUsers = Array.from(usersById.values());
-      const onlineUsers = allUsers.filter(u => u.online);
+      const onlineUsers = allUsers
+        .filter(u => u.online)
+        .sort((a, b) => (b.isSelf - a.isSelf) || (b.updatedAt - a.updatedAt));
       return { allUsers, onlineUsers };
+    }
+
+    function formatLastSeen(ts) {
+      if (!ts) return "အချိန်မသိရ";
+      const diffSec = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
+      if (diffSec < 10) return "ယခုလေးတင်";
+      if (diffSec < 60) return `${diffSec}s အကြာ`;
+      const min = Math.floor(diffSec / 60);
+      if (min < 60) return `${min}m အကြာ`;
+      const hr = Math.floor(min / 60);
+      return `${hr}h အကြာ`;
+    }
+
+    function renderOnlineUsersModalContent() {
+      const title = document.getElementById("onlineUsersTitle");
+      const box = document.getElementById("onlineUsersListBox");
+      if (!box) return;
+
+      const { onlineUsers } = getPresenceUsersSnapshot();
+      if (title) title.textContent = `🟢 Online ရှိသူများ (${onlineUsers.length})`;
+
+      if (!onlineUsers.length) {
+        box.innerHTML = `<p class="muted">လက်ရှိ Online ဖြစ်နေသူ မရှိပါ။</p>`;
+        return;
+      }
+
+      box.innerHTML = onlineUsers.map(u => `
+        <div class="chat-bubble" style="margin-bottom: 8px;">
+          <div class="row">
+            <div class="row-wrap" style="gap: 6px;">
+              <span class="green-dot"></span>
+              <strong>${esc(u.name)}${u.isSelf ? " (You)" : ""}</strong>
+            </div>
+            <span class="badge owner">Online</span>
+          </div>
+          <div class="muted" style="margin-top: 4px;">
+            ID: ${esc(u.userId)} · ${esc(formatLastSeen(u.updatedAt))}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function openOnlineUsersModal() {
+      const modal = document.getElementById("onlineUsersModal");
+      if (!modal) return;
+      renderOnlineUsersModalContent();
+      modal.classList.add("open");
+    }
+
+    function closeOnlineUsersModal() {
+      const modal = document.getElementById("onlineUsersModal");
+      if (modal) modal.classList.remove("open");
+    }
+
+    async function refreshOnlineUsersModal() {
+      await pullSharedFromCloud(true);
+      renderTopActiveStrip();
+      renderOnlineUsersModalContent();
     }
 
     function renderTopActiveStrip() {
       const strip = document.getElementById("topActiveStrip");
       if (!strip) return;
 
-      const { allUsers, onlineUsers } = getPresenceUsersSnapshot();
+      const { onlineUsers } = getPresenceUsersSnapshot();
+      const count = onlineUsers.length;
       const summaryBadge = `
-        <span class="badge ${onlineUsers.length ? "owner" : ""}">
-          🟢 Online ${onlineUsers.length} / ${allUsers.length}
-        </span>
+        <button
+          type="button"
+          class="badge ${count ? "owner" : ""}"
+          style="cursor:pointer;"
+          onclick="openOnlineUsersModal()"
+          title="နှိပ်၍ Online ရှိသူများကို ကြည့်ပါ"
+        >
+          🟢 Online ${count}
+        </button>
       `;
 
-      if (!onlineUsers.length) {
+      if (!count) {
         strip.innerHTML = `${summaryBadge}<span class="muted">Active မီးစိမ်း OFF ဖြစ်နေသည်</span>`;
         return;
       }
 
       strip.innerHTML = summaryBadge + onlineUsers
         .map(u => `
-          <span class="online-pill">
+          <button
+            type="button"
+            class="online-pill"
+            style="cursor:pointer;"
+            onclick="openOnlineUsersModal()"
+            title="${esc(u.userId)}"
+          >
             <span class="green-dot"></span>
             <span>${esc(u.name)}${u.isSelf ? " (You)" : ""}</span>
-          </span>
+          </button>
         `)
         .join("");
     }
