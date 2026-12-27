@@ -1078,7 +1078,8 @@
     const MAX_INLINE_MEDIA_BYTES = 1.5 * 1024 * 1024;
     const MAX_IMAGE_DIMENSION = 1280;
     const IMAGE_JPEG_QUALITY = 0.78;
-    const POLL_INTERVAL_MS = 30000;
+    const POLL_INTERVAL_MS = 15000;
+    const PRESENCE_STALE_MS = 120000;
 
     let dbInstance = null;
     const objectUrlCache = new Map();
@@ -2071,17 +2072,43 @@
       return txt ? JSON.parse(txt) : null;
     }
 
+    function mergePresenceMaps(baseMap, incomingMap) {
+      const merged = {};
+      const sources = [baseMap || {}, incomingMap || {}];
+      for (const src of sources) {
+        if (!src || typeof src !== "object") continue;
+        for (const [key, val] of Object.entries(src)) {
+          if (!val || typeof val !== "object") continue;
+          const uid = val.userId || key;
+          const prev = merged[uid];
+          const prevTs = Number(prev?.updatedAt || 0);
+          const nextTs = Number(val?.updatedAt || 0);
+          if (!prev || nextTs >= prevTs) {
+            merged[uid] = {
+              userId: uid,
+              name: val.name || uid,
+              online: Boolean(val.online),
+              updatedAt: nextTs || Date.now(),
+              timeLabel: val.timeLabel || ""
+            };
+          }
+        }
+      }
+      return merged;
+    }
+
     function buildSharedBundle() {
       const approvedPublicPosts = (appData.posts || []).filter(
         p => (p.approvalStatus || "approved") === "approved" && p.visibility !== "private"
       );
+      const mergedPresence = mergePresenceMaps({}, appData.presenceMap || {});
       return {
         posts: approvedPublicPosts,
         deletedPostIds: Array.isArray(appData.deletedPostIds) ? appData.deletedPostIds : [],
         pendingPosts: appData.pendingPosts || [],
         friendRequests: appData.friendRequests || [],
         chats: appData.chats || [],
-        presenceMap: appData.presenceMap || {}
+        presenceMap: mergedPresence
       };
     }
 
@@ -2212,24 +2239,26 @@
 
       const selfRole = appData.isOwner ? "Owner" : "Member";
       const selfPhone = appData.profile.phone ? ` • 📞 ${esc(appData.profile.phone)}` : "";
+      const selfOnline = isUserOnline(appData.userId, appData.profile.name);
       const selfHtml = `
         <div class="chat-bubble" style="margin-bottom: 8px;">
           <div class="row">
             <strong>${esc(appData.profile.name || appData.userId)} (You)</strong>
             <span class="badge ${appData.isOwner ? "owner" : ""}">${selfRole}</span>
           </div>
-          <div class="muted" style="margin-top: 3px;">ID: ${esc(appData.userId)} • ${appData.activeStatusOn ? "🟢 Active" : "Offline"}${selfPhone}</div>
+          <div class="muted" style="margin-top: 3px;">ID: ${esc(appData.userId)} • ${selfOnline ? "🟢 Active" : "Offline"}${selfPhone}</div>
         </div>
       `;
 
       const friendsHtml = (appData.friends || []).map(f => {
         const cleanPhone = String(f.phone || "").replace(/[^0-9+]/g, "");
+        const online = isUserOnline(f.id, f.name);
         return `
           <div class="chat-bubble" style="margin-bottom: 8px;">
             <div class="row">
               <div>
                 <strong>${esc(f.name || f.id)}</strong>
-                <div class="muted">ID: ${esc(f.id)}${f.phone ? ` • ${esc(f.phone)}` : ""}</div>
+                <div class="muted">ID: ${esc(f.id)} • ${online ? "🟢 Active" : "Offline"}${f.phone ? ` • ${esc(f.phone)}` : ""}</div>
               </div>
               <div class="row-wrap">
                 ${cleanPhone ? `<a class="btn-link btn-ok btn-sm" href="tel:${esc(cleanPhone)}">📞 Call</a>` : ""}
@@ -2386,19 +2415,28 @@
       return await res.json();
     }
 
-    async function pushPresenceToCloud() {
+    async function pushPresenceToCloud(forceOffline = false) {
       if (!appData.userId) return;
+      const now = Date.now();
+      const isOnlineNow = !forceOffline && Boolean(appData.activeStatusOn) && document.visibilityState !== "hidden";
       const entry = {
         userId: appData.userId,
-        name: appData.profile.name || appData.userId,
-        online: Boolean(appData.activeStatusOn),
-        updatedAt: Date.now(),
+        name: appData.profile?.name || appData.userId,
+        online: isOnlineNow,
+        updatedAt: now,
         timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       };
-      appData.presenceMap = appData.presenceMap || {};
-      appData.presenceMap[appData.userId] = entry;
+
+      appData.presenceMap = mergePresenceMaps(appData.presenceMap || {}, { [appData.userId]: entry });
 
       if (hasSupabaseConfigured()) {
+        const remote = await pullSharedFromSupabase().catch(() => null);
+        if (remote && remote.presenceMap) {
+          appData.presenceMap = mergePresenceMaps(remote.presenceMap, {
+            ...appData.presenceMap,
+            [appData.userId]: entry
+          });
+        }
         await pushSharedToSupabase(buildSharedBundle()).catch(() => {});
       }
     }
@@ -2408,6 +2446,7 @@
         alert("Supabase URL / Publishable Key ထည့်သွင်းရန် လိုအပ်ပါသည်။");
         return;
       }
+      await pushPresenceToCloud(false);
       const bundle = buildSharedBundle();
       const ok = await pushSharedToSupabase(bundle);
       alert(ok ? "Supabase Cloud Sync အောင်မြင်ပါပြီ။" : "Supabase Sync မအောင်မြင်ပါ (Table/RLS စစ်ဆေးပါ)။");
@@ -2519,11 +2558,16 @@
       }
 
       if (supaData.presenceMap && typeof supaData.presenceMap === "object") {
-        const nextPresence = { ...supaData.presenceMap };
-        if (appData.userId && appData.presenceMap?.[appData.userId]) {
-          nextPresence[appData.userId] = appData.presenceMap[appData.userId];
+        const prevPresence = appData.presenceMap || {};
+        const nextPresence = mergePresenceMaps(prevPresence, supaData.presenceMap);
+        if (appData.userId && prevPresence[appData.userId]) {
+          const selfPrevTs = Number(prevPresence[appData.userId]?.updatedAt || 0);
+          const selfNextTs = Number(nextPresence[appData.userId]?.updatedAt || 0);
+          if (selfPrevTs >= selfNextTs) {
+            nextPresence[appData.userId] = prevPresence[appData.userId];
+          }
         }
-        if (JSON.stringify(nextPresence) !== JSON.stringify(appData.presenceMap)) {
+        if (JSON.stringify(nextPresence) !== JSON.stringify(prevPresence)) {
           appData.presenceMap = nextPresence;
           changed = true;
         }
@@ -2533,6 +2577,8 @@
         await idbPut(STORE_META, "main_state", appData);
         await renderEverything();
       } else if (showToast) {
+        renderTopActiveStrip();
+        renderFriendsAndChat();
         alert("Latest Supabase Data ရရှိပြီးပါပြီ။");
       }
     }
@@ -2541,9 +2587,26 @@
       if (cloudPollTimer) clearInterval(cloudPollTimer);
       if (hasSupabaseConfigured() || getCleanFirebaseBaseUrl()) {
         pullSharedFromCloud(false);
-        cloudPollTimer = setInterval(() => pullSharedFromCloud(false), POLL_INTERVAL_MS);
+        cloudPollTimer = setInterval(async () => {
+          await pushPresenceToCloud(false);
+          await pullSharedFromCloud(false);
+        }, POLL_INTERVAL_MS);
       }
     }
+
+    document.addEventListener("visibilitychange", async () => {
+      const isHidden = document.visibilityState === "hidden";
+      await pushPresenceToCloud(isHidden);
+      if (!isHidden) {
+        await pullSharedFromCloud(false);
+      }
+      renderTopActiveStrip();
+      renderFriendsAndChat();
+    });
+
+    window.addEventListener("pagehide", () => {
+      pushPresenceToCloud(true).catch(() => {});
+    });
 
     async function initApp() {
       try {
@@ -2571,6 +2634,7 @@
         if (!Array.isArray(appData.pendingPosts)) appData.pendingPosts = [];
         if (!Array.isArray(appData.friendRequests)) appData.friendRequests = [];
         if (!appData.directMessages || typeof appData.directMessages !== "object") appData.directMessages = {};
+        if (!appData.presenceMap || typeof appData.presenceMap !== "object") appData.presenceMap = {};
         if (!appData.userId) appData.userId = generateUserId();
         if (!appData.ownerSecretHash) appData.ownerSecretHash = await hashSecret(DEFAULT_OWNER_SECRET);
 
@@ -2584,7 +2648,7 @@
           }));
 
         await saveData(false);
-        await pushPresenceToCloud();
+        await pushPresenceToCloud(false);
         startCloudPolling();
       } catch (err) {
         console.error(err);
@@ -3377,37 +3441,58 @@
       container.innerHTML = groupHtmlList.join("");
     }
 
-    function renderTopActiveStrip() {
-      const strip = document.getElementById("topActiveStrip");
-      if (!strip) return;
+    function getPresenceUsersSnapshot() {
+      const now = Date.now();
+      const map = appData.presenceMap || {};
+      const usersById = new Map();
 
-      const onlineUsers = [];
-      if (appData.activeStatusOn) {
-        onlineUsers.push({
-          name: appData.profile.name || appData.userId || "You",
+      if (appData.userId) {
+        usersById.set(appData.userId, {
+          userId: appData.userId,
+          name: appData.profile?.name || appData.userId || "You",
+          online: Boolean(appData.activeStatusOn) && document.visibilityState !== "hidden",
+          updatedAt: now,
           isSelf: true
         });
       }
 
-      const map = appData.presenceMap || {};
       for (const key of Object.keys(map)) {
         const item = map[key];
-        if (!item || item.userId === appData.userId) continue;
-        const fresh = Boolean(item.online) && (Date.now() - (item.updatedAt || 0) < 90000);
-        if (fresh) {
-          onlineUsers.push({
-            name: item.name || item.userId,
-            isSelf: false
-          });
-        }
+        if (!item) continue;
+        const uid = item.userId || key;
+        if (uid === appData.userId) continue;
+        const fresh = (now - Number(item.updatedAt || 0)) < PRESENCE_STALE_MS;
+        usersById.set(uid, {
+          userId: uid,
+          name: item.name || uid,
+          online: Boolean(item.online) && fresh,
+          updatedAt: Number(item.updatedAt || 0),
+          isSelf: false
+        });
       }
 
+      const allUsers = Array.from(usersById.values());
+      const onlineUsers = allUsers.filter(u => u.online);
+      return { allUsers, onlineUsers };
+    }
+
+    function renderTopActiveStrip() {
+      const strip = document.getElementById("topActiveStrip");
+      if (!strip) return;
+
+      const { allUsers, onlineUsers } = getPresenceUsersSnapshot();
+      const summaryBadge = `
+        <span class="badge ${onlineUsers.length ? "owner" : ""}">
+          🟢 Online ${onlineUsers.length} / ${allUsers.length}
+        </span>
+      `;
+
       if (!onlineUsers.length) {
-        strip.innerHTML = `<span class="muted">Active မီးစိမ်း OFF ဖြစ်နေသည်</span>`;
+        strip.innerHTML = `${summaryBadge}<span class="muted">Active မီးစိမ်း OFF ဖြစ်နေသည်</span>`;
         return;
       }
 
-      strip.innerHTML = onlineUsers
+      strip.innerHTML = summaryBadge + onlineUsers
         .map(u => `
           <span class="online-pill">
             <span class="green-dot"></span>
@@ -3779,14 +3864,15 @@
     }
 
     function isUserOnline(uid, uname) {
-      if (!appData.activeStatusOn) return false;
-      if (uid === appData.userId || uname === appData.profile.name) return true;
+      if (uid === appData.userId || uname === appData.profile.name) {
+        return Boolean(appData.activeStatusOn) && document.visibilityState !== "hidden";
+      }
       const p = appData.presenceMap?.[uid] || appData.presenceMap?.[uname];
       if (p && typeof p.online === "boolean") {
         if (!p.online) return false;
-        return (Date.now() - (p.updatedAt || 0) < 90000);
+        return (Date.now() - Number(p.updatedAt || 0)) < PRESENCE_STALE_MS;
       }
-      return isFriendWith(uid) || isFriendWith(uname);
+      return false;
     }
 
     function openDmModal(friendId, friendName) {
@@ -4171,7 +4257,7 @@
         supabaseKey: supaKeyInp
       };
       await saveData(false);
-      await pushPresenceToCloud();
+      await pushPresenceToCloud(false);
       startCloudPolling();
       renderHeaderAndStatus();
       alert("Supabase Cloud Config သိမ်းပြီး ချိတ်ဆက်ပြီးပါပြီ!");
@@ -4189,7 +4275,7 @@
     async function toggleActiveStatus() {
       appData.activeStatusOn = !appData.activeStatusOn;
       await saveData(false);
-      await pushPresenceToCloud();
+      await pushPresenceToCloud(!appData.activeStatusOn);
       renderHeaderAndStatus();
       renderTopActiveStrip();
       renderFriendsAndChat();
@@ -4210,7 +4296,7 @@
       appData.profile.phone = phoneVal;
       appData.profile.bio = bioVal;
       await saveData(false);
-      await pushPresenceToCloud();
+      await pushPresenceToCloud(false);
       renderHeaderAndStatus();
       renderTopActiveStrip();
       alert("Profile သိမ်းပြီးပါပြီ!");
