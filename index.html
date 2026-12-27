@@ -768,15 +768,15 @@
     <section id="page-settings" class="page">
       <div class="card">
         <div class="row">
-          <h3 style="font-size: 16px;">☁ Shared Cloud (Supabase + Firebase) & Cloudinary</h3>
-          <span id="cloudConnBadge" class="badge owner">Cloud Connected</span>
+          <h3 style="font-size: 16px;">☁ Shared Cloud (Supabase Primary) & Cloudinary</h3>
+          <span id="cloudConnBadge" class="badge owner">Supabase Connected</span>
         </div>
         <p class="muted" style="margin-top: 4px;">
-          Supabase (<code>public.myschool_state</code>)၊ Firebase Realtime Database (<code>myschool_shared</code>) နှင့် Cloudinary (<code>xzvajgpj</code> / <code>myschool-videos</code>) ပေါင်းစပ်ချိတ်ဆက်ထားပါသည်။
+          Supabase (<code>public.myschool_state</code>) ဖြင့် ထိန်းကျောင်းထားပြီး Cloudinary (<code>xzvajgpj</code> / <code>myschool-videos</code>) ချိတ်ဆက်ထားပါသည်။ Firebase ကို limit ကြောင့် disabled ထားပါသည်။
         </p>
         <div style="margin-top: 10px;">
-          <label class="muted">Firebase Database URL</label>
-          <input id="firebaseDbUrlInput" type="text" placeholder="https://hlaing-akayi-garden-preschool-default-rtdb.asia-southeast1.firebasedatabase.app" style="margin-top: 4px;" />
+          <label class="muted">Firebase Database URL (Disabled / Optional)</label>
+          <input id="firebaseDbUrlInput" type="text" placeholder="Firebase quota limit ကြောင့် disabled ထားသည်" style="margin-top: 4px;" />
         </div>
         <div style="margin-top: 10px;">
           <label class="muted">Firebase Web API Key (Optional)</label>
@@ -792,7 +792,7 @@
         </div>
         <div class="row-wrap" style="margin-top: 10px;">
           <button class="btn-primary btn-sm" onclick="saveCloudConfig()">Cloud သိမ်းပြီး ချိတ်ဆက်မယ်</button>
-          <button class="btn-ok btn-sm" onclick="syncAllToCloud()">⬆ Cloud သို့ Sync လုပ်မယ်</button>
+          <button class="btn-ok btn-sm" onclick="syncAllToCloud()">⬆ Supabase သို့ Sync လုပ်မယ်</button>
         </div>
       </div>
 
@@ -1056,7 +1056,8 @@
       "အဋ္ဌမတန်း"
     ];
 
-    const DEFAULT_CLOUD_DB_URL = "https://hlaing-akayi-garden-preschool-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const CLOUD_BACKEND_MODE = "supabase"; // "supabase" | "firebase"
+    const DEFAULT_CLOUD_DB_URL = ""; // Firebase usage limit ကြောင့် disabled ထားသည်
     const SUPABASE_URL = "https://eemviieoahzcpprluorm.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vfkHDfGlGM2Arp7lQw2C3w__jxaYaof";
     const SUPABASE_TABLE = "myschool_state";
@@ -1780,6 +1781,7 @@
           time: "ယခု"
         }
       ],
+      deletedPostIds: [],
       pendingPosts: [],
       chats: [
         { id: "ch_1", sender: "System", senderId: "SYSTEM", text: "My School Chat စတင်ပါပြီ။", time: "ယခု" }
@@ -2075,6 +2077,7 @@
       );
       return {
         posts: approvedPublicPosts,
+        deletedPostIds: Array.isArray(appData.deletedPostIds) ? appData.deletedPostIds : [],
         pendingPosts: appData.pendingPosts || [],
         friendRequests: appData.friendRequests || [],
         chats: appData.chats || [],
@@ -2118,6 +2121,7 @@
         if (payload && typeof payload === "object") {
           return {
             posts: Array.isArray(payload.posts) ? payload.posts : null,
+            deletedPostIds: Array.isArray(payload.deletedPostIds) ? payload.deletedPostIds : null,
             pendingPosts: Array.isArray(payload.pendingPosts) ? payload.pendingPosts : null,
             friendRequests: Array.isArray(payload.friendRequests) ? payload.friendRequests : null,
             chats: Array.isArray(payload.chats) ? payload.chats : null,
@@ -2365,6 +2369,7 @@
     }
 
     function getCleanFirebaseBaseUrl() {
+      if (CLOUD_BACKEND_MODE !== "firebase") return "";
       const raw = (appData.cloud?.dbUrl || "").trim().replace(/\/+$/, "");
       return raw || "";
     }
@@ -2381,13 +2386,6 @@
       return await res.json();
     }
 
-    function normalizeListFromCloud(val) {
-      if (!val) return null;
-      if (Array.isArray(val)) return val.filter(Boolean);
-      if (typeof val === "object") return Object.values(val).filter(Boolean);
-      return null;
-    }
-
     async function pushPresenceToCloud() {
       if (!appData.userId) return;
       const entry = {
@@ -2397,77 +2395,61 @@
         updatedAt: Date.now(),
         timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       };
+      appData.presenceMap = appData.presenceMap || {};
       appData.presenceMap[appData.userId] = entry;
-      if (getCleanFirebaseBaseUrl()) {
-        try {
-          await cloudFetch(`myschool_shared/presence/${encodeURIComponent(appData.userId)}`, "PUT", entry);
-        } catch (_) {}
+
+      if (hasSupabaseConfigured()) {
+        await pushSharedToSupabase(buildSharedBundle()).catch(() => {});
       }
     }
 
     async function syncAllToCloud() {
-      const hasFirebase = Boolean(getCleanFirebaseBaseUrl());
-      const hasSupa = hasSupabaseConfigured();
-      if (!hasFirebase && !hasSupa) {
-        alert("Firebase URL သို့မဟုတ် Supabase Config ရှိရန် လိုအပ်ပါသည်။");
+      if (!hasSupabaseConfigured()) {
+        alert("Supabase URL / Publishable Key ထည့်သွင်းရန် လိုအပ်ပါသည်။");
         return;
       }
-
       const bundle = buildSharedBundle();
-      const results = [];
-
-      if (hasFirebase) {
-        try {
-          await cloudFetch("myschool_shared/posts", "PUT", bundle.posts);
-          await cloudFetch("myschool_shared/pendingPosts", "PUT", bundle.pendingPosts);
-          await cloudFetch("myschool_shared/friendRequests", "PUT", bundle.friendRequests);
-          await cloudFetch("myschool_shared/chats", "PUT", bundle.chats);
-          await pushPresenceToCloud();
-          results.push("Firebase ✓");
-        } catch (e) {
-          results.push("Firebase ✕ (" + e.message + ")");
-        }
-      }
-
-      if (hasSupa) {
-        const ok = await pushSharedToSupabase(bundle);
-        results.push(ok ? "Supabase ✓" : "Supabase ✕");
-      }
-
-      alert("Cloud Sync ရလဒ်:\n" + results.join("\n"));
+      const ok = await pushSharedToSupabase(bundle);
+      alert(ok ? "Supabase Cloud Sync အောင်မြင်ပါပြီ။" : "Supabase Sync မအောင်မြင်ပါ (Table/RLS စစ်ဆေးပါ)။");
     }
 
-    function mergePostsIntoAppData(incomingPosts) {
-      if (!Array.isArray(incomingPosts) || !incomingPosts.length) return false;
+    function mergePostsIntoAppData(incomingPosts, incomingDeletedIds = []) {
+      const deletedSet = new Set([
+        ...(Array.isArray(appData.deletedPostIds) ? appData.deletedPostIds : []),
+        ...(Array.isArray(incomingDeletedIds) ? incomingDeletedIds : [])
+      ]);
+
       const prevIds = new Set((appData.posts || []).map(x => x.id));
       const localById = new Map((appData.posts || []).map(x => [x.id, x]));
       const mergedMap = new Map();
 
-      for (const rp of incomingPosts) {
-        if (rp && rp.id && (rp.approvalStatus || "approved") === "approved") {
-          const lp = localById.get(rp.id);
-          const mergedPost = {
-            ...rp,
-            category: normalizeCategoryValue(rp.category || lp?.category || ""),
-            subCategory: rp.subCategory || lp?.subCategory || "",
-            video: rp.video || lp?.video || "",
-            mediaUrl: rp.mediaUrl || lp?.mediaUrl || "",
-            mediaDataUrl: rp.mediaDataUrl || lp?.mediaDataUrl || "",
-            mediaId: lp?.mediaId || rp.mediaId || "",
-            likes: Math.max(Number(rp.likes || 0), Number(lp?.likes || 0)),
-            hearts: Math.max(Number(rp.hearts || 0), Number(lp?.hearts || 0)),
-            liked: lp ? Boolean(lp.liked) : Boolean(rp.liked),
-            hearted: lp ? Boolean(lp.hearted) : Boolean(rp.hearted)
-          };
-          mergedMap.set(rp.id, mergedPost);
-          if (!prevIds.has(rp.id) && rp.authorId !== appData.userId) {
-            addNotification(`Post အသစ် ခွင့်ပြုပြီးပါပြီ: "${rp.topic || "Post"}"`);
+      if (Array.isArray(incomingPosts)) {
+        for (const rp of incomingPosts) {
+          if (rp && rp.id && !deletedSet.has(rp.id) && (rp.approvalStatus || "approved") === "approved") {
+            const lp = localById.get(rp.id);
+            const mergedPost = {
+              ...rp,
+              category: normalizeCategoryValue(rp.category || lp?.category || ""),
+              subCategory: rp.subCategory || lp?.subCategory || "",
+              video: rp.video || lp?.video || "",
+              mediaUrl: rp.mediaUrl || lp?.mediaUrl || "",
+              mediaDataUrl: rp.mediaDataUrl || lp?.mediaDataUrl || "",
+              mediaId: lp?.mediaId || rp.mediaId || "",
+              likes: Math.max(Number(rp.likes || 0), Number(lp?.likes || 0)),
+              hearts: Math.max(Number(rp.hearts || 0), Number(lp?.hearts || 0)),
+              liked: lp ? Boolean(lp.liked) : Boolean(rp.liked),
+              hearted: lp ? Boolean(lp.hearted) : Boolean(rp.hearted)
+            };
+            mergedMap.set(rp.id, mergedPost);
+            if (!prevIds.has(rp.id) && rp.authorId !== appData.userId) {
+              addNotification(`Post အသစ် ခွင့်ပြုပြီးပါပြီ: "${rp.topic || "Post"}"`);
+            }
           }
         }
       }
 
       for (const lp of appData.posts || []) {
-        if (lp && lp.id && !mergedMap.has(lp.id)) {
+        if (lp && lp.id && !deletedSet.has(lp.id) && !mergedMap.has(lp.id)) {
           if (lp.visibility === "private" || lp.authorId === appData.userId) {
             mergedMap.set(lp.id, lp);
           }
@@ -2479,103 +2461,85 @@
         const tb = Number((b.id || "").split("_")[1] || 0);
         return tb - ta;
       });
-      if (JSON.stringify(mergedList) !== JSON.stringify(appData.posts)) {
-        appData.posts = mergedList;
-        return true;
-      }
-      return false;
+
+      const nextDeletedIds = Array.from(deletedSet).slice(-500);
+      const postsChanged = JSON.stringify(mergedList) !== JSON.stringify(appData.posts);
+      const deletedChanged = JSON.stringify(nextDeletedIds) !== JSON.stringify(appData.deletedPostIds || []);
+
+      if (postsChanged) appData.posts = mergedList;
+      if (deletedChanged) appData.deletedPostIds = nextDeletedIds;
+      return postsChanged || deletedChanged;
     }
 
     async function pullSharedFromCloud(showToast = false) {
-      const hasFirebase = Boolean(getCleanFirebaseBaseUrl());
-      const hasSupa = hasSupabaseConfigured();
-      if (!hasFirebase && !hasSupa) return;
+      if (!hasSupabaseConfigured()) return;
 
-      let remotePosts = null;
-      let remotePending = null;
-      let remoteRequests = null;
-      let remoteChats = null;
-      let remotePresence = null;
-
-      if (hasFirebase) {
-        try {
-          const [rawPosts, rawPending, rawRequests, rawChats, fbPresence] = await Promise.all([
-            cloudFetch("myschool_shared/posts").catch(() => null),
-            cloudFetch("myschool_shared/pendingPosts").catch(() => null),
-            cloudFetch("myschool_shared/friendRequests").catch(() => null),
-            cloudFetch("myschool_shared/chats").catch(() => null),
-            cloudFetch("myschool_shared/presence").catch(() => null)
-          ]);
-          remotePosts = normalizeListFromCloud(rawPosts);
-          remotePending = normalizeListFromCloud(rawPending);
-          remoteRequests = normalizeListFromCloud(rawRequests);
-          remoteChats = normalizeListFromCloud(rawChats);
-          remotePresence = fbPresence;
-        } catch (_) {}
-      }
-
-      if (!remotePosts && hasSupa) {
-        const supaData = await pullSharedFromSupabase();
-        if (supaData) {
-          remotePosts = supaData.posts;
-          remotePending = remotePending || supaData.pendingPosts;
-          remoteRequests = remoteRequests || supaData.friendRequests;
-          remoteChats = remoteChats || supaData.chats;
-          remotePresence = remotePresence || supaData.presenceMap;
-        }
+      const supaData = await pullSharedFromSupabase();
+      if (!supaData) {
+        if (showToast) alert("Supabase မှ Data မရရှိပါ။");
+        return;
       }
 
       let changed = false;
 
-      if (mergePostsIntoAppData(remotePosts)) {
-        changed = true;
+      const incomingDeleted = Array.isArray(supaData.deletedPostIds) ? supaData.deletedPostIds : [];
+      if (Array.isArray(supaData.posts) || incomingDeleted.length) {
+        if (mergePostsIntoAppData(supaData.posts || [], incomingDeleted)) {
+          changed = true;
+        }
       }
 
-      if (Array.isArray(remotePending) && remotePending.length > 0) {
+      if (Array.isArray(supaData.pendingPosts)) {
         const prevPendingCount = (appData.pendingPosts || []).length;
-        if (JSON.stringify(remotePending) !== JSON.stringify(appData.pendingPosts)) {
-          appData.pendingPosts = remotePending;
+        if (JSON.stringify(supaData.pendingPosts) !== JSON.stringify(appData.pendingPosts)) {
+          appData.pendingPosts = supaData.pendingPosts;
           changed = true;
-          if (appData.isOwner && remotePending.length > prevPendingCount) {
-            addNotification(`Owner ခွင့်ပြုရန် Post/Video အသစ် ${remotePending.length} ခု ရောက်နေပါသည်။`);
+          if (appData.isOwner && supaData.pendingPosts.length > prevPendingCount) {
+            addNotification(`Owner ခွင့်ပြုရန် Post/Video အသစ် ${supaData.pendingPosts.length} ခု ရောက်နေပါသည်။`);
           }
         }
       }
 
-      if (Array.isArray(remoteRequests) && remoteRequests.length > 0) {
+      if (Array.isArray(supaData.friendRequests)) {
         const prevReqCount = (appData.friendRequests || []).length;
-        if (JSON.stringify(remoteRequests) !== JSON.stringify(appData.friendRequests)) {
-          appData.friendRequests = remoteRequests;
+        if (JSON.stringify(supaData.friendRequests) !== JSON.stringify(appData.friendRequests)) {
+          appData.friendRequests = supaData.friendRequests;
           changed = true;
-          if (appData.isOwner && remoteRequests.length > prevReqCount) {
-            addNotification(`Member/Friend ခွင့်တောင်းချက် အသစ် ${remoteRequests.length} ခု ရောက်နေပါသည်။`);
+          if (appData.isOwner && supaData.friendRequests.length > prevReqCount) {
+            addNotification(`Member/Friend ခွင့်တောင်းချက် အသစ် ${supaData.friendRequests.length} ခု ရောက်နေပါသည်။`);
           }
         }
       }
 
-      if (Array.isArray(remoteChats) && remoteChats.length > 0) {
-        if (JSON.stringify(remoteChats) !== JSON.stringify(appData.chats)) {
-          appData.chats = remoteChats;
+      if (Array.isArray(supaData.chats)) {
+        if (JSON.stringify(supaData.chats) !== JSON.stringify(appData.chats)) {
+          appData.chats = supaData.chats;
           changed = true;
         }
       }
 
-      if (remotePresence && typeof remotePresence === "object") {
-        appData.presenceMap = { ...appData.presenceMap, ...remotePresence };
-        changed = true;
+      if (supaData.presenceMap && typeof supaData.presenceMap === "object") {
+        const nextPresence = { ...supaData.presenceMap };
+        if (appData.userId && appData.presenceMap?.[appData.userId]) {
+          nextPresence[appData.userId] = appData.presenceMap[appData.userId];
+        }
+        if (JSON.stringify(nextPresence) !== JSON.stringify(appData.presenceMap)) {
+          appData.presenceMap = nextPresence;
+          changed = true;
+        }
       }
 
       if (changed) {
         await idbPut(STORE_META, "main_state", appData);
         await renderEverything();
       } else if (showToast) {
-        alert("Latest Cloud Data ရရှိပြီးပါပြီ။");
+        alert("Latest Supabase Data ရရှိပြီးပါပြီ။");
       }
     }
 
     function startCloudPolling() {
       if (cloudPollTimer) clearInterval(cloudPollTimer);
-      if (getCleanFirebaseBaseUrl() || hasSupabaseConfigured()) {
+      if (hasSupabaseConfigured() || getCleanFirebaseBaseUrl()) {
         pullSharedFromCloud(false);
         cloudPollTimer = setInterval(() => pullSharedFromCloud(false), POLL_INTERVAL_MS);
       }
@@ -2599,21 +2563,25 @@
         }
 
         if (!appData.cloud) appData.cloud = { ...initialData.cloud };
-        if (!appData.cloud.dbUrl) appData.cloud.dbUrl = DEFAULT_CLOUD_DB_URL;
+        if (CLOUD_BACKEND_MODE === "supabase") appData.cloud.dbUrl = "";
         if (!appData.cloud.supabaseUrl) appData.cloud.supabaseUrl = SUPABASE_URL;
         if (!appData.cloud.supabaseKey) appData.cloud.supabaseKey = SUPABASE_PUBLISHABLE_KEY;
         if (typeof appData.notificationsOn !== "boolean") appData.notificationsOn = true;
+        if (!Array.isArray(appData.deletedPostIds)) appData.deletedPostIds = [];
         if (!Array.isArray(appData.pendingPosts)) appData.pendingPosts = [];
         if (!Array.isArray(appData.friendRequests)) appData.friendRequests = [];
         if (!appData.directMessages || typeof appData.directMessages !== "object") appData.directMessages = {};
         if (!appData.userId) appData.userId = generateUserId();
         if (!appData.ownerSecretHash) appData.ownerSecretHash = await hashSecret(DEFAULT_OWNER_SECRET);
 
-        appData.posts = (appData.posts || []).map(p => ({
-          ...p,
-          category: normalizeCategoryValue(p.category),
-          subCategory: p.subCategory || ""
-        }));
+        const deletedSet = new Set(appData.deletedPostIds);
+        appData.posts = (appData.posts || [])
+          .filter(p => p && p.id && !deletedSet.has(p.id))
+          .map(p => ({
+            ...p,
+            category: normalizeCategoryValue(p.category),
+            subCategory: p.subCategory || ""
+          }));
 
         await saveData(false);
         await pushPresenceToCloud();
@@ -2627,17 +2595,8 @@
     async function saveData(syncCloud = true) {
       try {
         await idbPut(STORE_META, "main_state", appData);
-        if (syncCloud) {
-          const bundle = buildSharedBundle();
-          if (getCleanFirebaseBaseUrl()) {
-            cloudFetch("myschool_shared/posts", "PUT", bundle.posts).catch(() => {});
-            cloudFetch("myschool_shared/pendingPosts", "PUT", bundle.pendingPosts).catch(() => {});
-            cloudFetch("myschool_shared/friendRequests", "PUT", bundle.friendRequests).catch(() => {});
-            cloudFetch("myschool_shared/chats", "PUT", bundle.chats).catch(() => {});
-          }
-          if (hasSupabaseConfigured()) {
-            pushSharedToSupabase(bundle).catch(() => {});
-          }
+        if (syncCloud && hasSupabaseConfigured()) {
+          await pushSharedToSupabase(buildSharedBundle()).catch(() => {});
         }
       } catch (e) {
         alert("Database သိမ်းဆည်းရာတွင် အမှားဖြစ်ပွားပါသည်: " + e.message);
@@ -2991,6 +2950,7 @@
           time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
         };
 
+        appData.deletedPostIds = (appData.deletedPostIds || []).filter(id => id !== postItem.id);
         closeUploadModal();
 
         if (appData.isOwner) {
@@ -3089,6 +3049,7 @@
         await idbDelete(STORE_MEDIA, p.mediaId);
       }
 
+      appData.deletedPostIds = Array.from(new Set([...(appData.deletedPostIds || []), postId])).slice(-500);
       appData.posts = (appData.posts || []).filter(item => item.id !== postId);
       await saveData(true);
       await renderPosts();
@@ -3102,6 +3063,7 @@
       appData.pendingPosts.splice(idx, 1);
       item.category = normalizeCategoryValue(item.category);
       item.approvalStatus = "approved";
+      appData.deletedPostIds = (appData.deletedPostIds || []).filter(id => id !== item.id);
       appData.posts.unshift(item);
       addNotification(`ခွင့်ပြုပြီးပါပြီ: "${item.topic}"`);
       await saveData(true);
@@ -3351,8 +3313,10 @@
       const container = document.getElementById("postsContainer");
       if (!container) return;
 
+      const deletedSet = new Set(appData.deletedPostIds || []);
       const q = (document.getElementById("topicSearchInput")?.value || "").trim().toLowerCase();
       const filtered = (appData.posts || []).filter(p => {
+        if (deletedSet.has(p.id)) return false;
         if (!canViewPost(p)) return false;
         const pCat = normalizeCategoryValue(p.category);
         if (activeCategory !== "All") {
@@ -3781,12 +3745,11 @@
       if (appData.directMessages && Object.prototype.hasOwnProperty.call(appData.directMessages, friendId)) {
         delete appData.directMessages[friendId];
       }
+      if (appData.presenceMap && Object.prototype.hasOwnProperty.call(appData.presenceMap, friendId)) {
+        delete appData.presenceMap[friendId];
+      }
       if (activeDmTarget && String(activeDmTarget.id) === String(friendId)) {
         closeDmModal();
-      }
-
-      if (getCleanFirebaseBaseUrl()) {
-        cloudFetch(`myschool_shared/presence/${encodeURIComponent(friendId)}`, "DELETE").catch(() => {});
       }
 
       await saveData(true);
@@ -4202,7 +4165,7 @@
       const supaKeyInp = document.getElementById("supabaseKeyInput")?.value.trim() || SUPABASE_PUBLISHABLE_KEY;
 
       appData.cloud = {
-        dbUrl: urlInp || DEFAULT_CLOUD_DB_URL,
+        dbUrl: CLOUD_BACKEND_MODE === "firebase" ? (urlInp || DEFAULT_CLOUD_DB_URL) : urlInp,
         apiKey: keyInp,
         supabaseUrl: supaUrlInp,
         supabaseKey: supaKeyInp
@@ -4211,7 +4174,7 @@
       await pushPresenceToCloud();
       startCloudPolling();
       renderHeaderAndStatus();
-      alert("Cloud Database Config သိမ်းပြီး ချိတ်ဆက်ပြီးပါပြီ!");
+      alert("Supabase Cloud Config သိမ်းပြီး ချိတ်ဆက်ပြီးပါပြီ!");
     }
 
     async function saveWebsiteUrl() {
@@ -4315,10 +4278,10 @@
         }
       }
 
-      const hasCloud = Boolean(getCleanFirebaseBaseUrl()) || hasSupabaseConfigured();
+      const hasCloud = hasSupabaseConfigured() || Boolean(getCleanFirebaseBaseUrl());
       const cloudBadge = document.getElementById("cloudConnBadge");
       if (cloudBadge) {
-        cloudBadge.textContent = hasCloud ? "Cloud Connected" : "Local Only";
+        cloudBadge.textContent = hasCloud ? "Supabase Connected" : "Local Only";
         cloudBadge.className = hasCloud ? "badge owner" : "badge warn";
       }
 
@@ -4360,7 +4323,7 @@
       }
 
       const dbUrlInp = document.getElementById("firebaseDbUrlInput");
-      if (dbUrlInp) dbUrlInp.value = appData.cloud?.dbUrl || DEFAULT_CLOUD_DB_URL;
+      if (dbUrlInp) dbUrlInp.value = appData.cloud?.dbUrl || "";
 
       const apiKeyInp = document.getElementById("firebaseApiKeyInput");
       if (apiKeyInp) apiKeyInp.value = appData.cloud?.apiKey || "";
