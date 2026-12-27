@@ -147,6 +147,19 @@
     }
     .cat-menu::-webkit-scrollbar { display: none; }
 
+    .subcat-menu {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 7px 14px;
+      background: var(--bg);
+      border-top: 1px dashed var(--border);
+      scrollbar-width: none;
+    }
+    .subcat-menu.open { display: flex; }
+    .subcat-menu::-webkit-scrollbar { display: none; }
+
     .cat-btn {
       flex: 0 0 auto;
       padding: 6px 12px;
@@ -163,6 +176,24 @@
       background: var(--accent);
       color: #fff;
       border-color: var(--accent);
+    }
+
+    .subcat-btn {
+      flex: 0 0 auto;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .subcat-btn.active {
+      background: rgba(63, 185, 80, 0.2);
+      color: var(--ok);
+      border-color: rgba(63, 185, 80, 0.55);
     }
 
     .active-strip {
@@ -563,11 +594,23 @@
       <button class="cat-btn" data-cat="မူကြို" onclick="selectCategory('မူကြို')">မူကြို</button>
       <button class="cat-btn" data-cat="ကျူရှင်" onclick="selectCategory('ကျူရှင်')">ကျူရှင်</button>
       <button class="cat-btn" data-cat="စာပေ" onclick="selectCategory('စာပေ')">စာပေ</button>
-      <button class="cat-btn" data-cat="ဂီတ" onclick="selectCategory('ဂီတ')">ဂီတ</button>
+      <button class="cat-btn" data-cat="အတန်း" onclick="selectCategory('အတန်း')">အတန်း</button>
       <button class="cat-btn" data-cat="ပန်းချီ" onclick="selectCategory('ပန်းချီ')">ပန်းချီ</button>
       <button class="cat-btn" data-cat="ရုပ်ရှင်" onclick="selectCategory('ရုပ်ရှင်')">ရုပ်ရှင်</button>
       <button class="cat-btn" data-cat="သီချင်း" onclick="selectCategory('သီချင်း')">သီချင်း</button>
       <button class="cat-btn" data-cat="ကာတွန်း" onclick="selectCategory('ကာတွန်း')">ကာတွန်း</button>
+    </nav>
+
+    <nav class="subcat-menu" id="gradeSubMenu" aria-label="အတန်း ခေါင်းစဉ်ပွားများ">
+      <button class="subcat-btn active" data-sub="All" onclick="selectGradeSubCategory('All')">အတန်းအားလုံး</button>
+      <button class="subcat-btn" data-sub="ပထမတန်း" onclick="selectGradeSubCategory('ပထမတန်း')">ပထမတန်း</button>
+      <button class="subcat-btn" data-sub="ဒုတိယတန်း" onclick="selectGradeSubCategory('ဒုတိယတန်း')">ဒုတိယတန်း</button>
+      <button class="subcat-btn" data-sub="တတိယတန်း" onclick="selectGradeSubCategory('တတိယတန်း')">တတိယတန်း</button>
+      <button class="subcat-btn" data-sub="စတုတ္ထတန်း" onclick="selectGradeSubCategory('စတုတ္ထတန်း')">စတုတ္ထတန်း</button>
+      <button class="subcat-btn" data-sub="ပဉ္စမတန်း" onclick="selectGradeSubCategory('ပဉ္စမတန်း')">ပဉ္စမတန်း</button>
+      <button class="subcat-btn" data-sub="ဆဋ္ဌမတန်း" onclick="selectGradeSubCategory('ဆဋ္ဌမတန်း')">ဆဋ္ဌမတန်း</button>
+      <button class="subcat-btn" data-sub="သတ္တမတန်း" onclick="selectGradeSubCategory('သတ္တမတန်း')">သတ္တမတန်း</button>
+      <button class="subcat-btn" data-sub="အဋ္ဌမတန်း" onclick="selectGradeSubCategory('အဋ္ဌမတန်း')">အဋ္ဌမတန်း</button>
     </nav>
 
     <div class="active-strip" id="topActiveStrip">
@@ -848,15 +891,29 @@
 
       <div style="margin-top: 12px;">
         <label class="muted">ကဏ္ဍ ရွေးချယ်ပါ</label>
-        <select id="postCategorySelect" style="margin-top: 4px;" onchange="onVideoLinkChanged()">
+        <select id="postCategorySelect" style="margin-top: 4px;" onchange="onPostCategoryChanged()">
           <option value="မူကြို">မူကြို</option>
           <option value="ကျူရှင်">ကျူရှင်</option>
           <option value="စာပေ">စာပေ</option>
-          <option value="ဂီတ">ဂီတ</option>
+          <option value="အတန်း">အတန်း</option>
           <option value="ပန်းချီ">ပန်းချီ</option>
           <option value="ရုပ်ရှင်">ရုပ်ရှင်</option>
           <option value="သီချင်း">သီချင်း</option>
           <option value="ကာတွန်း">ကာတွန်း</option>
+        </select>
+      </div>
+
+      <div id="postSubCategoryWrap" style="margin-top: 12px; display: none;">
+        <label class="muted">အတန်း ခေါင်းစဉ်ပွား ရွေးချယ်ပါ</label>
+        <select id="postSubCategorySelect" style="margin-top: 4px;">
+          <option value="ပထမတန်း">ပထမတန်း</option>
+          <option value="ဒုတိယတန်း">ဒုတိယတန်း</option>
+          <option value="တတိယတန်း">တတိယတန်း</option>
+          <option value="စတုတ္ထတန်း">စတုတ္ထတန်း</option>
+          <option value="ပဉ္စမတန်း">ပဉ္စမတန်း</option>
+          <option value="ဆဋ္ဌမတန်း">ဆဋ္ဌမတန်း</option>
+          <option value="သတ္တမတန်း">သတ္တမတန်း</option>
+          <option value="အဋ္ဌမတန်း">အဋ္ဌမတန်း</option>
         </select>
       </div>
 
@@ -988,6 +1045,17 @@
 
   <script>
     const APP_VERSION = "1.1.4";
+    const GRADE_SUBCATEGORIES = [
+      "ပထမတန်း",
+      "ဒုတိယတန်း",
+      "တတိယတန်း",
+      "စတုတ္ထတန်း",
+      "ပဉ္စမတန်း",
+      "ဆဋ္ဌမတန်း",
+      "သတ္တမတန်း",
+      "အဋ္ဌမတန်း"
+    ];
+
     const DEFAULT_CLOUD_DB_URL = "https://hlaing-akayi-garden-preschool-default-rtdb.asia-southeast1.firebasedatabase.app";
     const SUPABASE_URL = "https://eemviieoahzcpprluorm.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vfkHDfGlGM2Arp7lQw2C3w__jxaYaof";
@@ -1107,7 +1175,7 @@
     function getProviderCharacterSvg(category = "", provider = "drive") {
       const isMusic = category === "ဂီတ" || category === "သီချင်း";
       const isCinema = category === "ရုပ်ရှင်";
-      const isStudy = category === "ကျူရှင်" || category === "စာပေ";
+      const isStudy = category === "ကျူရှင်" || category === "စာပေ" || category === "အတန်း";
       const isCartoon = category === "ကာတွန်း" || category === "ပန်းချီ" || category === "မူကြို";
 
       if (isMusic) {
@@ -1678,7 +1746,7 @@
       profile: {
         name: "My School Member",
         phone: "",
-        bio: "မူကြို၊ ကျူရှင်၊ စာပေ၊ ဂီတ၊ ပန်းချီ၊ ရုပ်ရှင်၊ သီချင်း၊ ကာတွန်း"
+        bio: "မူကြို၊ ကျူရှင်၊ စာပေ၊ အတန်း၊ ပန်းချီ၊ ရုပ်ရှင်၊ သီချင်း၊ ကာတွန်း"
       },
       featuredLikes: 0,
       featuredHearts: 0,
@@ -1689,6 +1757,7 @@
         {
           id: "ms_welcome_1",
           category: "စာပေ",
+          subCategory: "",
           topic: "My School ကြိုဆိုလွှာ နှင့် အသုံးပြုပုံ",
           author: "My School Owner",
           authorId: "MS-OWNER-MAIN",
@@ -1726,6 +1795,7 @@
 
     let appData = structuredClone(initialData);
     let activeCategory = "All";
+    let activeGradeSubCategory = "All";
     let feedViewMode = "grouped";
     let pickedMedia = { type: "none", file: null, previewUrl: "", name: "", durationSec: 0, dataUrl: "" };
     let chatAttachment = { type: "none", file: null, previewUrl: "", name: "", dataUrl: "" };
@@ -1739,6 +1809,11 @@
 
     let activeSpeechRec = null;
     let activeSpeechBtnId = null;
+
+    function normalizeCategoryValue(cat) {
+      const c = String(cat || "").trim();
+      return c === "ဂီတ" ? "အတန်း" : c;
+    }
 
     function getSpeechRecognitionCtor() {
       return window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -2373,6 +2448,8 @@
           const lp = localById.get(rp.id);
           const mergedPost = {
             ...rp,
+            category: normalizeCategoryValue(rp.category || lp?.category || ""),
+            subCategory: rp.subCategory || lp?.subCategory || "",
             video: rp.video || lp?.video || "",
             mediaUrl: rp.mediaUrl || lp?.mediaUrl || "",
             mediaDataUrl: rp.mediaDataUrl || lp?.mediaDataUrl || "",
@@ -2532,6 +2609,12 @@
         if (!appData.userId) appData.userId = generateUserId();
         if (!appData.ownerSecretHash) appData.ownerSecretHash = await hashSecret(DEFAULT_OWNER_SECRET);
 
+        appData.posts = (appData.posts || []).map(p => ({
+          ...p,
+          category: normalizeCategoryValue(p.category),
+          subCategory: p.subCategory || ""
+        }));
+
         await saveData(false);
         await pushPresenceToCloud();
         startCloudPolling();
@@ -2608,13 +2691,46 @@
       renderEverything();
     }
 
-    function selectCategory(cat) {
-      activeCategory = cat;
-      document.querySelectorAll(".cat-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.cat === cat);
+    function syncGradeSubMenuUi() {
+      const subMenu = document.getElementById("gradeSubMenu");
+      if (!subMenu) return;
+      const show = activeCategory === "အတန်း";
+      subMenu.classList.toggle("open", show);
+      subMenu.querySelectorAll(".subcat-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.sub === activeGradeSubCategory);
       });
+    }
+
+    function selectCategory(cat) {
+      activeCategory = normalizeCategoryValue(cat);
+      if (activeCategory !== "အတန်း") {
+        activeGradeSubCategory = "All";
+      }
+      document.querySelectorAll(".cat-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.cat === activeCategory);
+      });
+      syncGradeSubMenuUi();
       openPage("feed");
       renderPosts();
+    }
+
+    function selectGradeSubCategory(subCat) {
+      activeGradeSubCategory = subCat || "All";
+      activeCategory = "အတန်း";
+      document.querySelectorAll(".cat-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.cat === "အတန်း");
+      });
+      syncGradeSubMenuUi();
+      renderPosts();
+    }
+
+    function onPostCategoryChanged() {
+      const cat = normalizeCategoryValue(document.getElementById("postCategorySelect")?.value || "");
+      const wrap = document.getElementById("postSubCategoryWrap");
+      if (wrap) {
+        wrap.style.display = cat === "အတန်း" ? "block" : "none";
+      }
+      onVideoLinkChanged();
     }
 
     function setFeedViewMode(mode) {
@@ -2638,9 +2754,15 @@
       prev.style.display = "none";
       prev.innerHTML = "";
 
+      const catSelect = document.getElementById("postCategorySelect");
       if (activeCategory !== "All") {
-        document.getElementById("postCategorySelect").value = activeCategory;
+        catSelect.value = activeCategory;
       }
+      const subSelect = document.getElementById("postSubCategorySelect");
+      if (subSelect) {
+        subSelect.value = activeGradeSubCategory !== "All" ? activeGradeSubCategory : GRADE_SUBCATEGORIES[0];
+      }
+      onPostCategoryChanged();
 
       const uniqueTopics = [...new Set(appData.posts.map(p => p.topic).filter(Boolean))];
       document.getElementById("existingTopicsList").innerHTML = uniqueTopics
@@ -2800,7 +2922,10 @@
 
     async function publishPost() {
       stopVoiceDictation();
-      const cat = document.getElementById("postCategorySelect").value;
+      const cat = normalizeCategoryValue(document.getElementById("postCategorySelect").value);
+      const subCategory = cat === "အတန်း"
+        ? (document.getElementById("postSubCategorySelect")?.value || GRADE_SUBCATEGORIES[0])
+        : "";
       const visibility = document.getElementById("postVisibilitySelect").value || "public";
       const topicInput = document.getElementById("postTopicInput").value.trim();
       const videoLink = normalizeInputUrl(document.getElementById("postVideoLinkInput").value);
@@ -2845,6 +2970,7 @@
         const postItem = {
           id: "p_" + Date.now(),
           category: cat,
+          subCategory,
           topic: finalTopic,
           author: authorName,
           authorId: appData.userId,
@@ -2905,6 +3031,20 @@
         return;
       }
 
+      const normalizedCat = normalizeCategoryValue(p.category);
+      let nextSubCat = p.subCategory || "";
+      if (normalizedCat === "အတန်း") {
+        const pickedSub = prompt(
+          `အတန်း ခေါင်းစဉ်ပွား ပြင်ဆင်ရန် (${GRADE_SUBCATEGORIES.join(" / ")}):`,
+          p.subCategory || GRADE_SUBCATEGORIES[0]
+        );
+        if (pickedSub === null) return;
+        const cleanSub = pickedSub.trim();
+        if (GRADE_SUBCATEGORIES.includes(cleanSub)) {
+          nextSubCat = cleanSub;
+        }
+      }
+
       const nextDesc = prompt("အသေးစိတ် စာသား ပြင်ဆင်ရန်:", p.desc || "");
       if (nextDesc === null) return;
 
@@ -2912,6 +3052,8 @@
       if (nextVideo === null) return;
 
       const cleanVideo = normalizeInputUrl(nextVideo);
+      p.category = normalizedCat;
+      p.subCategory = nextSubCat;
       p.topic = cleanTopic;
       p.desc = nextDesc.trim();
       if (cleanVideo) {
@@ -2958,6 +3100,7 @@
       if (idx === -1) return;
       const item = appData.pendingPosts[idx];
       appData.pendingPosts.splice(idx, 1);
+      item.category = normalizeCategoryValue(item.category);
       item.approvalStatus = "approved";
       appData.posts.unshift(item);
       addNotification(`ခွင့်ပြုပြီးပါပြီ: "${item.topic}"`);
@@ -3042,13 +3185,16 @@
       for (const p of pendingList) {
         const safeId = esc(p.id);
         const mediaHtml = await renderMediaBlock(p);
+        const displayCat = normalizeCategoryValue(p.category);
+        const subBadge = p.subCategory ? `<span class="badge owner">${esc(p.subCategory)}</span>` : "";
 
         cards.push(`
           <div class="pending-card">
             <div class="row">
               <div class="row-wrap">
                 <span class="badge warn">🚨 ခွင့်တောင်းချက် (Pending)</span>
-                <span class="badge">${esc(p.category)}</span>
+                <span class="badge">${esc(displayCat)}</span>
+                ${subBadge}
                 <span class="muted">${esc(p.author || "Member")} • ${esc(p.time || "")}</span>
               </div>
             </div>
@@ -3079,7 +3225,7 @@
       const remoteUrl = optimizeFastVideoUrl(directVideo || p.mediaUrl || "");
       const posterUrl = getVideoPosterUrl(remoteUrl);
       const posterAttr = posterUrl ? ` poster="${esc(posterUrl)}"` : "";
-      const cat = p.category || "";
+      const cat = normalizeCategoryValue(p.category || "");
 
       if (!fallbackLocalUrl && !remoteUrl) return "";
 
@@ -3147,6 +3293,8 @@
       const safeId = esc(p.id);
       const mediaHtml = await renderMediaBlock(p);
       const canEditOrDel = canManagePost(p);
+      const displayCat = normalizeCategoryValue(p.category);
+      const subBadge = p.subCategory ? `<span class="badge owner">${esc(p.subCategory)}</span>` : "";
 
       const postActionsHtml = canEditOrDel
         ? `<div class="row-wrap">
@@ -3174,7 +3322,8 @@
         <article class="card" style="margin-bottom: 10px;">
           <div class="row">
             <div class="row-wrap">
-              <span class="badge">${esc(p.category)}</span>
+              <span class="badge">${esc(displayCat)}</span>
+              ${subBadge}
               <span class="badge">${visibilityLabel(p.visibility)}</span>
               <span class="muted">${esc(p.author || "Member")} • ${esc(p.time || "")}${p.edited ? " <em>(ပြင်ဆင်ထားသည်)</em>" : ""}</span>
             </div>
@@ -3196,6 +3345,7 @@
     }
 
     async function renderPosts() {
+      syncGradeSubMenuUi();
       await renderOwnerPendingQueue();
 
       const container = document.getElementById("postsContainer");
@@ -3204,9 +3354,15 @@
       const q = (document.getElementById("topicSearchInput")?.value || "").trim().toLowerCase();
       const filtered = (appData.posts || []).filter(p => {
         if (!canViewPost(p)) return false;
-        if (activeCategory !== "All" && p.category !== activeCategory) return false;
+        const pCat = normalizeCategoryValue(p.category);
+        if (activeCategory !== "All") {
+          if (pCat !== activeCategory) return false;
+          if (activeCategory === "အတန်း" && activeGradeSubCategory !== "All") {
+            if ((p.subCategory || "") !== activeGradeSubCategory) return false;
+          }
+        }
         if (q) {
-          const hay = `${p.topic || ""} ${p.desc || ""} ${p.category || ""} ${p.author || ""}`.toLowerCase();
+          const hay = `${p.topic || ""} ${p.desc || ""} ${pCat} ${p.subCategory || ""} ${p.author || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -3225,10 +3381,11 @@
 
       const groups = new Map();
       for (const p of filtered) {
+        const pCat = normalizeCategoryValue(p.category);
         const topicTitle = p.topic || "အထွေထွေ ခေါင်းစဉ်";
-        const key = `${p.category}||${topicTitle}`;
+        const key = `${pCat}||${p.subCategory || ""}||${topicTitle}`;
         if (!groups.has(key)) {
-          groups.set(key, { key, category: p.category, topic: topicTitle, items: [] });
+          groups.set(key, { key, category: pCat, subCategory: p.subCategory || "", topic: topicTitle, items: [] });
         }
         groups.get(key).items.push(p);
       }
@@ -3236,12 +3393,14 @@
       const groupHtmlList = [];
       for (const grp of groups.values()) {
         const itemsHtml = `<div class="topic-items">${(await Promise.all(grp.items.map(it => renderSinglePostCard(it, false)))).join("")}</div>`;
+        const subBadge = grp.subCategory ? `<span class="badge owner">${esc(grp.subCategory)}</span>` : "";
 
         groupHtmlList.push(`
           <div class="topic-group-card">
             <div class="topic-header">
               <div>
                 <span class="badge">${esc(grp.category)}</span>
+                ${subBadge}
                 <span class="badge">${grp.items.length} Post</span>
                 <div class="topic-title-text" style="margin-top: 6px;">${esc(grp.topic)}</div>
               </div>
