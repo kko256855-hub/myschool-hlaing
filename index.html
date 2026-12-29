@@ -819,7 +819,7 @@
         <div style="margin-top: 10px;">
           <label class="muted">My School Website URL</label>
           <div class="row" style="margin-top: 6px;">
-            <input id="websiteUrlInput" type="text" placeholder="https://6855-hub.github.io/" />
+            <input id="websiteUrlInput" type="text" placeholder="https://6855-hub.github.io/" 
             <button class="btn-primary btn-sm" onclick="saveWebsiteUrl()">သိမ်းမယ်</button>
           </div>
           <p id="currentWebsiteDisplay" class="muted" style="margin-top: 6px;"></p>
@@ -4194,7 +4194,7 @@
     }
 
     function openOpenWebsiteLink() {
-      const url = (appData.websiteUrl || "https://kko256855-hub.github.io/myschool-hlaing/").trim();
+      const url = (appData.websiteUrl || "https://6855-hub.github.io/").trim();
       openExternalUrlSafe(url);
     }
 
