@@ -106,6 +106,14 @@
       flex-shrink: 0;
     }
 
+    /* အပေါ်ဆုံး 👥 ခလုတ် Online ရှိချိန် အစိမ်းရောင် */
+    .btn-online-active {
+      background: rgba(63, 185, 80, 0.18) !important;
+      color: var(--ok) !important;
+      border-color: var(--ok) !important;
+      box-shadow: 0 0 0 1px rgba(63, 185, 80, 0.35);
+    }
+
     .logo-box {
       background: var(--accent);
       color: #fff;
@@ -229,6 +237,26 @@
       background: var(--ok);
       box-shadow: 0 0 8px var(--ok);
       flex: 0 0 auto;
+    }
+
+    .online-section-box {
+      border: 1px solid rgba(63, 185, 80, 0.45);
+      background: rgba(63, 185, 80, 0.08);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+
+    .online-user-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid rgba(63, 185, 80, 0.25);
+      margin-top: 6px;
     }
 
     button, a.btn-link {
@@ -584,7 +612,7 @@
       <div class="header-actions">
         <span id="roleBadge" class="badge">Member</span>
         <button class="btn-sm" onclick="openNotationModal()" title="Notation">📌</button>
-        <button class="btn-sm" onclick="openMembersModal()" title="Members">👥</button>
+        <button id="membersBtn" class="btn-sm" onclick="openMembersModal()" title="Online Members">👥</button>
         <button class="btn-sm" onclick="openNotifModal()">🔔 <span id="notifCountBadge">0</span></button>
       </div>
     </div>
@@ -846,7 +874,7 @@
         <h3 style="font-size: 16px;">👤 ကိုယ်ရေးအချက်အလက် (Profile)</h3>
         <div style="margin-top: 10px;">
           <label class="muted">အမည်</label>
-          <input id="profileNameInput" type="text" placeholder="သင့်အမည်" style="margin-top: 4px;" />
+          <input id="profileNameInput" type="text" placeholder="သင့်အမည် (မထည့်ရင် ID နဲ့ ပေါ်မယ်)" style="margin-top: 4px;" />
         </div>
         <div style="margin-top: 10px;">
           <label class="muted">ဖုန်းနံပါတ် (Phone)</label>
@@ -985,11 +1013,12 @@
   <div id="membersModal" class="modal-bg">
     <div class="modal-card">
       <div class="row">
-        <h3 style="font-size: 16px;">👥 Members & Owner</h3>
+        <h3 style="font-size: 16px;">👥 Online Users & Members</h3>
         <button class="btn-sm" onclick="closeMembersModal()">✕</button>
       </div>
       <div id="membersListBox" style="margin-top: 12px;"></div>
       <div class="row" style="margin-top: 12px;">
+        <button class="btn-sm" onclick="pullSharedFromCloud(true)">🔄 Refresh</button>
         <button class="btn-primary btn-sm" onclick="closeMembersModal()">ပိတ်မယ်</button>
       </div>
     </div>
@@ -1081,12 +1110,15 @@
     const MAX_IMAGE_DIMENSION = 1280;
     const IMAGE_JPEG_QUALITY = 0.78;
     const POLL_INTERVAL_MS = 30000;
+    const PRESENCE_HEARTBEAT_MS = 25000;
+    const PRESENCE_TTL_MS = 90000;
 
     let dbInstance = null;
     const objectUrlCache = new Map();
     const imageBlobUrlCache = new Map();
     const videoBlobUrlCache = new Map();
     let cloudPollTimer = null;
+    let presenceHeartbeatTimer = null;
     let activeDmTarget = null;
 
     document.addEventListener("play", (e) => {
@@ -1112,6 +1144,80 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    // နာမည်ရေးထားရင် နာမည်၊ မရေးထားရင် (သို့မဟုတ် default နာမည်ဖြစ်ရင်) ID နဲ့ ပြမယ်
+    function getDisplayNameOrId(name, userId) {
+      const cleanName = String(name || "").trim();
+      const defaultNames = ["My School Member", "Member", "My School Owner", "System", ""];
+      if (!defaultNames.includes(cleanName)) return cleanName;
+      return String(userId || "").trim() || "MS-USER-0000";
+    }
+
+    function normalizePresenceEntry(key, raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const userId = String(raw.userId || key || "").trim();
+      if (!userId) return null;
+      return {
+        userId,
+        name: String(raw.name || "").trim(),
+        online: Boolean(raw.online),
+        updatedAt: Number(raw.updatedAt || 0),
+        timeLabel: raw.timeLabel || ""
+      };
+    }
+
+    function mergePresenceMaps(...maps) {
+      const merged = {};
+      for (const map of maps) {
+        if (!map || typeof map !== "object") continue;
+        for (const [key, raw] of Object.entries(map)) {
+          const entry = normalizePresenceEntry(key, raw);
+          if (!entry) continue;
+          const prev = merged[entry.userId];
+          if (!prev || entry.updatedAt >= prev.updatedAt) {
+            merged[entry.userId] = entry;
+          }
+        }
+      }
+      return merged;
+    }
+
+    function getOnlineUsersList() {
+      const now = Date.now();
+      const merged = mergePresenceMaps(appData.presenceMap || {});
+      const list = [];
+
+      if (appData.activeStatusOn && appData.userId) {
+        list.push({
+          userId: appData.userId,
+          label: getDisplayNameOrId(appData.profile?.name, appData.userId),
+          isSelf: true
+        });
+      }
+
+      for (const entry of Object.values(merged)) {
+        if (!entry || entry.userId === appData.userId) continue;
+        const fresh = Boolean(entry.online) && (now - (entry.updatedAt || 0) < PRESENCE_TTL_MS);
+        if (fresh) {
+          list.push({
+            userId: entry.userId,
+            label: getDisplayNameOrId(entry.name, entry.userId),
+            isSelf: false
+          });
+        }
+      }
+
+      list.sort((a, b) => (b.isSelf - a.isSelf) || a.label.localeCompare(b.label));
+      return list;
+    }
+
+    function syncMembersButtonState() {
+      const btn = document.getElementById("membersBtn");
+      if (!btn) return;
+      const onlineCount = getOnlineUsersList().length;
+      btn.classList.toggle("btn-online-active", onlineCount > 0);
+      btn.title = onlineCount > 0 ? `Online (${onlineCount})` : "Members";
     }
 
     function openImageLightbox(src) {
@@ -1989,7 +2095,7 @@
       if (!cleanText) return false;
 
       const { targetId, targetName } = getSelectedVoiceTarget();
-      const senderName = appData.profile.name || appData.userId;
+      const senderName = getDisplayNameOrId(appData.profile.name, appData.userId);
       const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
       if (targetId && targetId !== "ALL_GROUP") {
@@ -2198,7 +2304,35 @@
     }
 
     function openMembersModal() {
+      syncMembersButtonState();
       const box = document.getElementById("membersListBox");
+      const onlineUsers = getOnlineUsersList();
+
+      const onlineRowsHtml = onlineUsers.length
+        ? onlineUsers.map(u => `
+            <div class="online-user-item">
+              <div>
+                <div class="row-wrap" style="gap:6px;">
+                  <span class="green-dot"></span>
+                  <strong>${esc(u.label)}</strong>
+                  ${u.isSelf ? `<span class="badge owner">You</span>` : ""}
+                </div>
+                <div class="muted" style="margin-top:2px;">ID: ${esc(u.userId)}</div>
+              </div>
+              <span class="badge owner">Online</span>
+            </div>
+          `).join("")
+        : `<p class="muted" style="margin-top:6px;">လက်ရှိ Online သုံးနေသူ မရှိပါ။</p>`;
+
+      const onlineSectionHtml = `
+        <div class="online-section-box">
+          <div class="row">
+            <strong style="font-size:14px; color:var(--ok);">🟢 Online သုံးနေသူများ (${onlineUsers.length})</strong>
+          </div>
+          ${onlineRowsHtml}
+        </div>
+      `;
+
       const ownerHtml = `
         <div class="chat-bubble" style="margin-bottom: 8px; border-color: rgba(63, 185, 80, 0.45);">
           <div class="row">
@@ -2211,10 +2345,11 @@
 
       const selfRole = appData.isOwner ? "Owner" : "Member";
       const selfPhone = appData.profile.phone ? ` • 📞 ${esc(appData.profile.phone)}` : "";
+      const selfDisplay = getDisplayNameOrId(appData.profile?.name, appData.userId);
       const selfHtml = `
         <div class="chat-bubble" style="margin-bottom: 8px;">
           <div class="row">
-            <strong>${esc(appData.profile.name || appData.userId)} (You)</strong>
+            <strong>${esc(selfDisplay)} (You)</strong>
             <span class="badge ${appData.isOwner ? "owner" : ""}">${selfRole}</span>
           </div>
           <div class="muted" style="margin-top: 3px;">ID: ${esc(appData.userId)} • ${appData.activeStatusOn ? "🟢 Active" : "Offline"}${selfPhone}</div>
@@ -2223,11 +2358,12 @@
 
       const friendsHtml = (appData.friends || []).map(f => {
         const cleanPhone = String(f.phone || "").replace(/[^0-9+]/g, "");
+        const fLabel = getDisplayNameOrId(f.name, f.id);
         return `
           <div class="chat-bubble" style="margin-bottom: 8px;">
             <div class="row">
               <div>
-                <strong>${esc(f.name || f.id)}</strong>
+                <strong>${esc(fLabel)}</strong>
                 <div class="muted">ID: ${esc(f.id)}${f.phone ? ` • ${esc(f.phone)}` : ""}</div>
               </div>
               <div class="row-wrap">
@@ -2239,7 +2375,13 @@
         `;
       }).join("");
 
-      box.innerHTML = ownerHtml + selfHtml + (friendsHtml || `<p class="muted">အခြား Members မရှိသေးပါ။</p>`);
+      box.innerHTML =
+        onlineSectionHtml +
+        `<div class="muted" style="font-weight:700; margin-bottom:6px;">Members & Owner</div>` +
+        ownerHtml +
+        selfHtml +
+        (friendsHtml || `<p class="muted">အခြား Members မရှိသေးပါ။</p>`);
+
       document.getElementById("membersModal").classList.add("open");
     }
 
@@ -2391,21 +2533,42 @@
       return null;
     }
 
+    // Dual Presence Push: Firebase RTDB (Primary) + Supabase Merge (Fallback/Backup)
     async function pushPresenceToCloud() {
       if (!appData.userId) return;
+      const rawName = String(appData.profile?.name || "").trim();
       const entry = {
         userId: appData.userId,
-        name: appData.profile.name || appData.userId,
+        name: rawName,
         online: Boolean(appData.activeStatusOn),
         updatedAt: Date.now(),
         timeLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       };
-      appData.presenceMap[appData.userId] = entry;
+
+      appData.presenceMap = mergePresenceMaps(appData.presenceMap || {}, { [appData.userId]: entry });
+
+      // 1) Primary: Firebase RTDB per-user node
       if (getCleanFirebaseBaseUrl()) {
         try {
           await cloudFetch(`myschool_shared/presence/${encodeURIComponent(appData.userId)}`, "PUT", entry);
         } catch (_) {}
       }
+
+      // 2) Fallback / Backup: Supabase merge
+      if (hasSupabaseConfigured()) {
+        try {
+          const currentSupa = await pullSharedFromSupabase();
+          const mergedPresence = mergePresenceMaps(
+            currentSupa?.presenceMap || {},
+            appData.presenceMap || {},
+            { [appData.userId]: entry }
+          );
+          const bundle = { ...buildSharedBundle(), presenceMap: mergedPresence };
+          await pushSharedToSupabase(bundle);
+        } catch (_) {}
+      }
+
+      syncMembersButtonState();
     }
 
     async function syncAllToCloud() {
@@ -2498,11 +2661,12 @@
       let remotePending = null;
       let remoteRequests = null;
       let remoteChats = null;
-      let remotePresence = null;
+      let fbPresence = null;
+      let supaPresence = null;
 
       if (hasFirebase) {
         try {
-          const [rawPosts, rawPending, rawRequests, rawChats, fbPresence] = await Promise.all([
+          const [rawPosts, rawPending, rawRequests, rawChats, rawFbPresence] = await Promise.all([
             cloudFetch("myschool_shared/posts").catch(() => null),
             cloudFetch("myschool_shared/pendingPosts").catch(() => null),
             cloudFetch("myschool_shared/friendRequests").catch(() => null),
@@ -2513,18 +2677,18 @@
           remotePending = normalizeListFromCloud(rawPending);
           remoteRequests = normalizeListFromCloud(rawRequests);
           remoteChats = normalizeListFromCloud(rawChats);
-          remotePresence = fbPresence;
+          fbPresence = rawFbPresence && typeof rawFbPresence === "object" ? rawFbPresence : null;
         } catch (_) {}
       }
 
-      if (!remotePosts && hasSupa) {
+      if (hasSupa) {
         const supaData = await pullSharedFromSupabase();
         if (supaData) {
-          remotePosts = supaData.posts;
+          remotePosts = remotePosts || supaData.posts;
           remotePending = remotePending || supaData.pendingPosts;
           remoteRequests = remoteRequests || supaData.friendRequests;
           remoteChats = remoteChats || supaData.chats;
-          remotePresence = remotePresence || supaData.presenceMap;
+          supaPresence = supaData.presenceMap && typeof supaData.presenceMap === "object" ? supaData.presenceMap : null;
         }
       }
 
@@ -2563,25 +2727,44 @@
         }
       }
 
-      if (remotePresence && typeof remotePresence === "object") {
-        appData.presenceMap = { ...appData.presenceMap, ...remotePresence };
+      const mergedPresence = mergePresenceMaps(appData.presenceMap || {}, supaPresence || {}, fbPresence || {});
+      if (JSON.stringify(mergedPresence) !== JSON.stringify(appData.presenceMap || {})) {
+        appData.presenceMap = mergedPresence;
         changed = true;
       }
 
       if (changed) {
         await idbPut(STORE_META, "main_state", appData);
         await renderEverything();
-      } else if (showToast) {
-        alert("Latest Cloud Data ရရှိပြီးပါပြီ။");
+      } else {
+        syncMembersButtonState();
+        renderTopActiveStrip();
+        if (showToast) {
+          alert("Latest Cloud Data ရရှိပြီးပါပြီ။");
+        }
+      }
+
+      if (document.getElementById("membersModal")?.classList.contains("open")) {
+        openMembersModal();
       }
     }
 
     function startCloudPolling() {
       if (cloudPollTimer) clearInterval(cloudPollTimer);
+      if (presenceHeartbeatTimer) clearInterval(presenceHeartbeatTimer);
+
       if (getCleanFirebaseBaseUrl() || hasSupabaseConfigured()) {
         pullSharedFromCloud(false);
         cloudPollTimer = setInterval(() => pullSharedFromCloud(false), POLL_INTERVAL_MS);
       }
+
+      presenceHeartbeatTimer = setInterval(() => {
+        if (appData.activeStatusOn) {
+          pushPresenceToCloud();
+        }
+        renderTopActiveStrip();
+        syncMembersButtonState();
+      }, PRESENCE_HEARTBEAT_MS);
     }
 
     async function initApp() {
@@ -2969,7 +3152,7 @@
           } catch (_) {}
         }
 
-        const authorName = appData.profile.name || (appData.isOwner ? "My School Owner" : "Member");
+        const authorName = getDisplayNameOrId(appData.profile.name, appData.userId);
         const postItem = {
           id: "p_" + Date.now(),
           category: cat,
@@ -3144,7 +3327,7 @@
       if (!txt) return;
       const p = appData.posts.find(item => item.id === postId);
       if (!p) return;
-      const commenter = appData.profile.name || (appData.isOwner ? "My School Owner" : "Member");
+      const commenter = getDisplayNameOrId(appData.profile.name, appData.userId);
       p.comments = p.comments || [];
       p.comments.push({ author: commenter, text: txt });
       inp.value = "";
@@ -3420,27 +3603,7 @@
       const strip = document.getElementById("topActiveStrip");
       if (!strip) return;
 
-      const onlineUsers = [];
-      if (appData.activeStatusOn) {
-        onlineUsers.push({
-          name: appData.profile.name || appData.userId || "You",
-          isSelf: true
-        });
-      }
-
-      const map = appData.presenceMap || {};
-      for (const key of Object.keys(map)) {
-        const item = map[key];
-        if (!item || item.userId === appData.userId) continue;
-        const fresh = Boolean(item.online) && (Date.now() - (item.updatedAt || 0) < 90000);
-        if (fresh) {
-          onlineUsers.push({
-            name: item.name || item.userId,
-            isSelf: false
-          });
-        }
-      }
-
+      const onlineUsers = getOnlineUsersList();
       if (!onlineUsers.length) {
         strip.innerHTML = `<span class="muted">Active မီးစိမ်း OFF ဖြစ်နေသည်</span>`;
         return;
@@ -3450,7 +3613,7 @@
         .map(u => `
           <span class="online-pill">
             <span class="green-dot"></span>
-            <span>${esc(u.name)}${u.isSelf ? " (You)" : ""}</span>
+            <span>${esc(u.label)}${u.isSelf ? " (You)" : ""}</span>
           </span>
         `)
         .join("");
@@ -3531,7 +3694,7 @@
       const friends = appData.friends || [];
       let opts = `<option value="ALL_GROUP">👥 အားလုံး / My School Group</option>`;
       for (const f of friends) {
-        const label = f.name || f.id;
+        const label = getDisplayNameOrId(f.name, f.id);
         opts += `<option value="${esc(f.id)}" data-name="${esc(label)}">👤 ${esc(label)}</option>`;
       }
       sel.innerHTML = opts;
@@ -3582,7 +3745,7 @@
         const { targetId, targetName } = getSelectedVoiceTarget();
         const finalTargetId = draft.toId || targetId;
         const finalTargetName = draft.toName || targetName;
-        const senderName = appData.profile.name || appData.userId;
+        const senderName = getDisplayNameOrId(appData.profile.name, appData.userId);
         const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
         let cloudAudioUrl = "";
@@ -3675,7 +3838,7 @@
             const reader = new FileReader();
             reader.onload = async () => {
               const draft = {
-                sender: appData.profile.name || appData.userId,
+                sender: getDisplayNameOrId(appData.profile.name, appData.userId),
                 toId: targetId,
                 toName: targetName,
                 audioUrl: reader.result,
@@ -3754,7 +3917,7 @@
       const reqItem = {
         id: "freq_" + Date.now(),
         fromId: appData.userId,
-        fromName: appData.profile.name || appData.userId,
+        fromName: getDisplayNameOrId(appData.profile.name, appData.userId),
         targetName: target,
         phone,
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -3824,7 +3987,7 @@
       const p = appData.presenceMap?.[uid] || appData.presenceMap?.[uname];
       if (p && typeof p.online === "boolean") {
         if (!p.online) return false;
-        return (Date.now() - (p.updatedAt || 0) < 90000);
+        return (Date.now() - (p.updatedAt || 0) < PRESENCE_TTL_MS);
       }
       return isFriendWith(uid) || isFriendWith(uname);
     }
@@ -3889,7 +4052,7 @@
       appData.directMessages[key] = appData.directMessages[key] || [];
       appData.directMessages[key].push({
         id: "dm_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
-        sender: appData.profile.name || appData.userId,
+        sender: getDisplayNameOrId(appData.profile.name, appData.userId),
         senderId: appData.userId,
         text: txt,
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -4027,6 +4190,7 @@
           ? friends.map(f => {
               const online = isUserOnline(f.id, f.name);
               const cleanPhone = String(f.phone || "").replace(/[^0-9+]/g, "");
+              const fLabel = getDisplayNameOrId(f.name, f.id);
               const statusPill = online
                 ? `<span class="badge owner" style="display:inline-flex; align-items:center; gap:5px;"><span class="green-dot"></span>Active</span>`
                 : `<span class="badge">Offline</span>`;
@@ -4034,12 +4198,12 @@
                 <div class="chat-bubble row" style="margin-bottom: 6px; flex-wrap: wrap;">
                   <div class="row-wrap">
                     ${statusPill}
-                    <span>${esc(f.name || f.id)}</span>
+                    <span>${esc(fLabel)}</span>
                   </div>
                   <div class="row-wrap">
                     ${cleanPhone ? `<a class="btn-link btn-ok btn-sm" href="tel:${esc(cleanPhone)}">📞 Call</a>` : ""}
-                    <button class="btn-primary btn-sm" onclick="openDmModal('${esc(f.id)}', '${esc(f.name || f.id)}')">✉ စာပို့</button>
-                    <button class="btn-warn btn-sm" onclick="deleteFriend('${esc(f.id)}', '${esc(f.name || f.id)}')">🗑 Delete</button>
+                    <button class="btn-primary btn-sm" onclick="openDmModal('${esc(f.id)}', '${esc(fLabel)}')">✉ စာပို့</button>
+                    <button class="btn-warn btn-sm" onclick="deleteFriend('${esc(f.id)}', '${esc(fLabel)}')">🗑 Delete</button>
                   </div>
                 </div>
               `;
@@ -4103,7 +4267,7 @@
       const hasAtt = Boolean(chatAttachment.file || chatAttachment.dataUrl);
       if (!txt && !hasAtt) return;
 
-      const senderName = appData.profile.name || appData.userId;
+      const senderName = getDisplayNameOrId(appData.profile.name, appData.userId);
       let mediaUrl = chatAttachment.dataUrl || "";
       let mediaType = chatAttachment.type || "none";
 
@@ -4246,7 +4410,7 @@
       const nameVal = document.getElementById("profileNameInput").value.trim();
       const phoneVal = document.getElementById("profilePhoneInput").value.trim();
       const bioVal = document.getElementById("profileBioInput").value.trim();
-      appData.profile.name = nameVal || "My School Member";
+      appData.profile.name = nameVal;
       appData.profile.phone = phoneVal;
       appData.profile.bio = bioVal;
       await saveData(false);
@@ -4302,6 +4466,7 @@
 
     function renderHeaderAndStatus() {
       renderNotifBadge();
+      syncMembersButtonState();
 
       const verBadge = document.getElementById("appVersionBadge");
       if (verBadge) verBadge.textContent = `v${APP_VERSION}`;
