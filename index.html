@@ -603,6 +603,7 @@
 
     <nav class="subcat-menu" id="gradeSubMenu" aria-label="အတန်း ခေါင်းစဉ်ပွားများ">
       <button class="subcat-btn active" data-sub="All" onclick="selectGradeSubCategory('All')">အတန်းအားလုံး</button>
+      <button class="subcat-btn" data-sub="သူငယ်တန်း"onclick="selectGradeSubCategory('သူငယ်တန်း')>သူငယ်တန်း</button>
       <button class="subcat-btn" data-sub="ပထမတန်း" onclick="selectGradeSubCategory('ပထမတန်း')">ပထမတန်း</button>
       <button class="subcat-btn" data-sub="ဒုတိယတန်း" onclick="selectGradeSubCategory('ဒုတိယတန်း')">ဒုတိယတန်း</button>
       <button class="subcat-btn" data-sub="တတိယတန်း" onclick="selectGradeSubCategory('တတိယတန်း')">တတိယတန်း</button>
@@ -906,6 +907,7 @@
       <div id="postSubCategoryWrap" style="margin-top: 12px; display: none;">
         <label class="muted">အတန်း ခေါင်းစဉ်ပွား ရွေးချယ်ပါ</label>
         <select id="postSubCategorySelect" style="margin-top: 4px;">
+          <option value="သူငယ်တန်း">သူငယ်တန်း</option>
           <option value="ပထမတန်း">ပထမတန်း</option>
           <option value="ဒုတိယတန်း">ဒုတိယတန်း</option>
           <option value="တတိယတန်း">တတိယတန်း</option>
@@ -1046,6 +1048,7 @@
   <script>
     const APP_VERSION = "1.1.4";
     const GRADE_SUBCATEGORIES = [
+      "သူငယ်တန်း"
       "ပထမတန်း",
       "ဒုတိယတန်း",
       "တတိယတန်း",
@@ -1720,7 +1723,7 @@
     const initialData = {
       appVersion: APP_VERSION,
       theme: "dark",
-      websiteUrl: "https://6855-hub.github.io/",
+      websiteUrl: "https://kko256855-hub.github.io/myschool-hlaing/",
       notationText: "My School Notation — စည်းကမ်းနှင့် သင်ခန်းစာ မှတ်စုများ",
       cloud: {
         dbUrl: DEFAULT_CLOUD_DB_URL,
@@ -3325,7 +3328,7 @@
               <span class="badge">${esc(displayCat)}</span>
               ${subBadge}
               <span class="badge">${visibilityLabel(p.visibility)}</span>
-              <span class="muted">${esc(p.author || "Member")} • ${esc(p.time || "")}${p.edited ? " <em>(ပြင်ဆင်ထားသည်)</em>" : ""}</span>
+              <span class="muted">${esc(p.author || "Member")} • ${esc(p.time || "")}${p.edited ? " <em>()</em>" : ""}</span>
             </div>
             ${postActionsHtml}
           </div>
@@ -3866,7 +3869,7 @@
 
         return `
           <div class="dm-msg-row ${alignClass}">
-            <div class="muted"><strong>${esc(m.sender || (isMine ? "You" : activeDmTarget.name))}</strong> • ${esc(m.time || "")}${m.edited ? " <em>(ပြင်ဆင်ထားသည်)</em>" : ""}</div>
+            <div class="muted"><strong>${esc(m.sender || (isMine ? "You" : activeDmTarget.name))}</strong> • ${esc(m.time || "")}${m.edited ? " <em>()</em>" : ""}</div>
             <div style="margin-top: 3px; white-space: pre-line;">${esc(m.text)}</div>
             ${audioHtml}
             ${actionsHtml}
@@ -4079,7 +4082,7 @@
                   <div class="muted row-wrap" style="gap: 6px;">
                     ${dotHtml}
                     <strong>${esc(c.sender)}</strong>
-                    <span>• ${esc(c.time)}${c.edited ? " <em>(ပြင်ဆင်ထားသည်)</em>" : ""}</span>
+                    <span>• ${esc(c.time)}${c.edited ? " <em>()</em>" : ""}</span>
                   </div>
                   ${actionsHtml}
                 </div>
@@ -4191,7 +4194,7 @@
     }
 
     function openOpenWebsiteLink() {
-      const url = (appData.websiteUrl || "https://6855-hub.github.io/").trim();
+      const url = (appData.websiteUrl || "https://kko256855-hub.github.io/myschool-hlaing/").trim();
       openExternalUrlSafe(url);
     }
 
