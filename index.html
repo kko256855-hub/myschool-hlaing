@@ -603,7 +603,7 @@
 
     <nav class="subcat-menu" id="gradeSubMenu" aria-label="အတန်း ခေါင်းစဉ်ပွားများ">
       <button class="subcat-btn active" data-sub="All" onclick="selectGradeSubCategory('All')">အတန်းအားလုံး</button>
-      <button class="subcat-btn" data-sub="သူငယ်တန်း"onclick="selectGradeSubCategory('သူငယ်တန်း')>သူငယ်တန်း</button>
+      <button class="subcat-btn" data-sub="သူငယ်တန်း" onclick="selectGradeSubCategory('သူငယ်တန်း')">သူငယ်တန်း</button>
       <button class="subcat-btn" data-sub="ပထမတန်း" onclick="selectGradeSubCategory('ပထမတန်း')">ပထမတန်း</button>
       <button class="subcat-btn" data-sub="ဒုတိယတန်း" onclick="selectGradeSubCategory('ဒုတိယတန်း')">ဒုတိယတန်း</button>
       <button class="subcat-btn" data-sub="တတိယတန်း" onclick="selectGradeSubCategory('တတိယတန်း')">တတိယတန်း</button>
@@ -819,7 +819,7 @@
         <div style="margin-top: 10px;">
           <label class="muted">My School Website URL</label>
           <div class="row" style="margin-top: 6px;">
-            <input id="websiteUrlInput" type="text" placeholder="https://6855-hub.github.io/" 
+            <input id="websiteUrlInput" type="text" placeholder="https://6855-hub.github.io/" />
             <button class="btn-primary btn-sm" onclick="saveWebsiteUrl()">သိမ်းမယ်</button>
           </div>
           <p id="currentWebsiteDisplay" class="muted" style="margin-top: 6px;"></p>
@@ -1048,7 +1048,7 @@
   <script>
     const APP_VERSION = "1.1.4";
     const GRADE_SUBCATEGORIES = [
-      "သူငယ်တန်း"
+      "သူငယ်တန်း",
       "ပထမတန်း",
       "ဒုတိယတန်း",
       "တတိယတန်း",
@@ -4194,7 +4194,7 @@
     }
 
     function openOpenWebsiteLink() {
-      const url = (appData.websiteUrl || "https://6855-hub.github.io/").trim();
+      const url = (appData.websiteUrl || "https://kko256855-hub.github.io/myschool-hlaing/").trim();
       openExternalUrlSafe(url);
     }
 
