@@ -1059,7 +1059,7 @@
         <span>Local Preview:</span>
         <video id="localCallVideo" autoplay playsinline muted style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--border);margin-left:6px;vertical-align:middle;"></video>
       </div>
-      <audio id="remoteCallAudio" autoplay></audio>
+      <audio id="remoteCallAudio" autoplay playsinline></audio>
       <div id="incomingCallActions" class="row-wrap" style="margin-top:12px; display:none;">
         <button class="btn-ok" onclick="acceptIncomingCall()">✓ ကိုင်မယ် / လက်ခံမယ်</button>
         <button class="btn-danger" onclick="rejectIncomingCall()">✕ ငြင်းမယ်</button>
@@ -1178,6 +1178,7 @@
     // WebRTC & Ringtone state
     let peerConnection = null;
     let activeCallSession = null;
+    let remoteAudioStream = null;
     let isMuted = false;
     let isCamOff = false;
     let ringtoneTimer = null;
@@ -2513,7 +2514,65 @@
       if (document.getElementById("membersModal")?.classList.contains("open")) openMembersModal();
     }
 
-    // --- WebRTC Voice / Video Call via ExpressTURN + Project B ---
+    // --- WebRTC Voice / Video Call via ExpressTURN + Project B (Voice Call Fixed) ---
+    function getCallMediaConstraints(isVideo) {
+      return {
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1
+        },
+        video: isVideo ? { facingMode: liveFacingMode } : false
+      };
+    }
+
+    function unlockRemoteAudioOutput() {
+      const aud = document.getElementById("remoteCallAudio");
+      if (aud) {
+        aud.muted = false;
+        aud.volume = 1.0;
+        if (aud.srcObject) aud.play().catch(() => {});
+      }
+      const vid = document.getElementById("remoteCallVideo");
+      if (vid) {
+        vid.muted = false;
+        vid.playsInline = true;
+        if (vid.srcObject) vid.play().catch(() => {});
+      }
+    }
+
+    function attachRemoteMediaStream(track, streams) {
+      if (!remoteAudioStream) {
+        remoteAudioStream = new MediaStream();
+      }
+      if (streams && streams[0]) {
+        streams[0].getTracks().forEach((t) => {
+          if (!remoteAudioStream.getTracks().some((x) => x.id === t.id)) {
+            remoteAudioStream.addTrack(t);
+          }
+        });
+      } else if (track && !remoteAudioStream.getTracks().some((x) => x.id === track.id)) {
+        remoteAudioStream.addTrack(track);
+      }
+
+      const vid = document.getElementById("remoteCallVideo");
+      const aud = document.getElementById("remoteCallAudio");
+
+      if (vid) {
+        vid.srcObject = remoteAudioStream;
+        vid.muted = false;
+        vid.playsInline = true;
+        vid.play().catch(() => {});
+      }
+      if (aud) {
+        aud.srcObject = remoteAudioStream;
+        aud.muted = false;
+        aud.volume = 1.0;
+        aud.play().catch(() => {});
+      }
+    }
+
     function createPeerConnection(remoteId, callId) {
       const pc = new RTCPeerConnection(RTC_CONFIG);
       pc.onicecandidate = (e) => {
@@ -2536,17 +2595,13 @@
         if (pc.connectionState === "connected") {
           stopRingtoneLoop();
           lbl.textContent = "Connected";
+          unlockRemoteAudioOutput();
         } else if (pc.connectionState === "failed") {
           lbl.textContent = "Connection Failed";
         }
       };
       pc.ontrack = (e) => {
-        const stream = e.streams[0];
-        if (!stream) return;
-        const vid = document.getElementById("remoteCallVideo");
-        const aud = document.getElementById("remoteCallAudio");
-        if (vid) vid.srcObject = stream;
-        if (aud) aud.srcObject = stream;
+        attachRemoteMediaStream(e.track, e.streams);
       };
       return pc;
     }
@@ -2561,8 +2616,12 @@
     async function startCall(friendId, friendName, callType = "voice") {
       try {
         const isVideo = callType === "video";
+        if (remoteAudioStream) {
+          remoteAudioStream.getTracks().forEach(t => t.stop());
+          remoteAudioStream = null;
+        }
         if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
-        camStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: isVideo ? { facingMode: liveFacingMode } : false });
+        camStream = await navigator.mediaDevices.getUserMedia(getCallMediaConstraints(isVideo));
         setLocalCallPreview(camStream, isVideo);
 
         const callId = "call_" + Date.now();
@@ -2601,13 +2660,18 @@
     async function acceptIncomingCall() {
       if (!activeCallSession?.incomingData) return;
       stopRingtoneLoop();
+      unlockRemoteAudioOutput();
       const data = activeCallSession.incomingData;
       const myKey = normalizeUserKey(appData.userId);
       const callerKey = normalizeUserKey(data.fromId);
       try {
         const isVideo = data.type === "video";
+        if (remoteAudioStream) {
+          remoteAudioStream.getTracks().forEach(t => t.stop());
+          remoteAudioStream = null;
+        }
         if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
-        camStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: isVideo ? { facingMode: liveFacingMode } : false });
+        camStream = await navigator.mediaDevices.getUserMedia(getCallMediaConstraints(isVideo));
         setLocalCallPreview(camStream, isVideo);
 
         peerConnection = createPeerConnection(data.fromId, data.callId);
@@ -2634,6 +2698,7 @@
           appliedCandidates: new Set()
         };
         showCallModal(`${isVideo ? "📹" : "📞"} ${data.fromName || data.fromId}`, "Connected", false);
+        unlockRemoteAudioOutput();
       } catch (err) {
         alert("Call လက်ခံမရပါ: " + err.message);
         endCall(true);
@@ -2664,6 +2729,7 @@
       }
       if (peerConnection) { peerConnection.close(); peerConnection = null; }
       if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+      if (remoteAudioStream) { remoteAudioStream.getTracks().forEach(t => t.stop()); remoteAudioStream = null; }
       setLocalCallPreview(null, false);
       const remVid = document.getElementById("remoteCallVideo");
       const remAud = document.getElementById("remoteCallAudio");
@@ -2754,6 +2820,7 @@
             stopRingtoneLoop();
             await peerConnection.setRemoteDescription(new RTCSessionDescription(targetSession.answer));
             document.getElementById("callStateLabel").textContent = "Connected";
+            unlockRemoteAudioOutput();
           }
         }
         const remoteBucket = targetNode?.candidates?.[myKey];
