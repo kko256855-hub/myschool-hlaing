@@ -601,8 +601,8 @@
       </div>
       <div class="header-actions">
         <span id="roleBadge" class="badge">Member</span>
-        <button class="btn-sm" onclick="openNotationModal()" title="Notation">📌</button>
-        <button id="membersBtn" class="btn-sm" onclick="openMembersModal()" title="Online Members">👥</button>
+        <button class="btn-sm" onclick="openNotationModal()" title="Notation">📚</button>
+        <button id="membersBtn" class="btn-sm" onclick="openMembersModal()" title="Online Members">🟢</button>
         <button class="btn-sm" onclick="openNotifModal()">🔔 <span id="notifCountBadge">0</span></button>
       </div>
     </div>
@@ -656,7 +656,7 @@
 
       <div class="card" style="padding: 12px; margin-bottom: 12px;">
         <div class="row">
-          <strong style="font-size: 14px;">☑ Check Box မှတ်စုများ</strong>
+          <strong style="font-size: 14px;">📕 Check Box မှတ်စုများ</strong>
           <span class="muted">Edit / Delete ခလုတ် သို့မဟုတ် ဖိနှိပ်နိုင်သည်</span>
         </div>
         <div class="row" style="margin-top: 8px;">
@@ -749,7 +749,7 @@
         <div class="row-wrap" style="margin-top: 10px;">
           <input id="friendTargetInput" type="text" placeholder="Friend User ID (ဥပမာ MS-USER-1234) သို့မဟုတ် အမည်" style="flex:1; min-width:140px;" />
           <input id="friendPhoneInput" type="tel" placeholder="ဖုန်းနံပါတ် (Optional)" style="flex:1; min-width:130px;" />
-          <button class="btn-primary btn-sm" onclick="sendFriendRequest()">+ လူအပ်မယ်</button>
+          <button class="btn-primary btn-sm" onclick="sendFriendRequest()">+ သူငယ်ချင်းအပ်မယ်</button>
         </div>
 
         <div style="margin-top: 12px;">
@@ -955,7 +955,7 @@
         <label class="muted">ကြည့်ရှုခွင့် သတ်မှတ်ချက် (Privacy)</label>
         <select id="postVisibilitySelect" style="margin-top: 4px;">
           <option value="public">🌍 အများအမြင် (Public)</option>
-          <option value="friends">👥 သူငယ်ချင်းများသာ (Friends Only)</option>
+          <option value="friends">🫂 သူငယ်ချင်းများသာ (Friends Only)</option>
           <option value="private">🔒 တစ်ဦးတည်းအမြင် (Only Me)</option>
         </select>
       </div>
@@ -1002,7 +1002,7 @@
   <div id="notationModal" class="modal-bg">
     <div class="modal-card">
       <div class="row">
-        <h3 style="font-size: 16px;">📌 Notation (မှတ်စု / အသိပေးချက်)</h3>
+        <h3 style="font-size: 16px;">📚Notation (မှတ်စု / အသိပေးချက်)</h3>
         <button class="btn-sm" onclick="closeNotationModal()">✕</button>
       </div>
       <p class="muted" style="margin-top: 6px;">My School အတွက် မှတ်စု / Notation ရေးသားသိမ်းဆည်းရန်</p>
@@ -1017,7 +1017,7 @@
   <div id="membersModal" class="modal-bg">
     <div class="modal-card">
       <div class="row">
-        <h3 style="font-size: 16px;">👥 Online Users & Members</h3>
+        <h3 style="font-size: 16px;">🟢Online Users & Members</h3>
         <button class="btn-sm" onclick="closeMembersModal()">✕</button>
       </div>
       <div id="membersListBox" style="margin-top: 12px;"></div>
@@ -3072,7 +3072,7 @@
       inp.value = "";
       await saveData(true); await renderPosts();
     }
-    function visibilityLabel(vis) { return vis === "friends" ? "👥 Friends Only" : vis === "private" ? "🔒 Only Me" : "🌍 Public"; }
+    function visibilityLabel(vis) { return vis === "friends" ? "🫂 Friends Only" : vis === "private" ? "🔒 Only Me" : "🌍 Public"; }
 
     async function renderOwnerPendingQueue() {
       const section = document.getElementById("ownerPendingSection");
@@ -3288,7 +3288,7 @@
       }
       inp.value = ""; if (phoneInp) phoneInp.value = "";
       await saveData(false); renderFriendsAndChat(); renderVoiceFriendOptions(); renderNotifBadge();
-      alert("လူအပ်ပြီးပါပြီ (တစ်ဖက် Inbox သို့ Friend Request ပို့ပြီးပါပြီ)!");
+      alert("သူငယ်ချင်းအပ်ပြီးပါပြီ (တစ်ဖက် Inbox သို့ Friend Request ပို့ပြီးပါပြီ)!");
     }
 
     async function deleteFriend(friendId, friendName = "") {
