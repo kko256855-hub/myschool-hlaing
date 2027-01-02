@@ -412,17 +412,6 @@
       font-size: 14px;
     }
 
-    .duration-pill {
-      display: inline-block;
-      margin-top: 6px;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: rgba(47, 129, 247, 0.16);
-      color: var(--accent);
-    }
-
     .comment-box {
       margin-top: 10px;
       padding-top: 10px;
@@ -754,11 +743,11 @@
           <h3 style="font-size: 16px;">👥 Friend, Phone, Call & Invite စနစ်</h3>
           <button id="myActiveStatusBadge" class="btn-ok btn-sm" onclick="toggleActiveStatus()">Active: ON</button>
         </div>
-        <p class="muted" style="margin-top: 4px;">သင့် User ID / Invite Code ကို မျှဝေ၍ မိတ်ဖွဲ့နိုင်ပြီး Voice/Video Call (Project B WebRTC) ခေါ်ဆိုနိုင်ပါသည်</p>
+        <p class="muted" style="margin-top: 4px;">သင့် User ID / Invite Code ကို မျှဝေ၍ မိတ်ဖွဲ့နိုင်ပြီး Voice/Video Call (ExpressTURN + Project B WebRTC) ခေါ်ဆိုနိုင်ပါသည်</p>
         <div class="code-box" style="margin-top: 8px;" id="myInviteCodeBox">MS-USER-0000</div>
 
         <div class="row-wrap" style="margin-top: 10px;">
-          <input id="friendTargetInput" type="text" placeholder="Friend User ID သို့မဟုတ် အမည်" style="flex:1; min-width:140px;" />
+          <input id="friendTargetInput" type="text" placeholder="Friend User ID (ဥပမာ MS-USER-1234) သို့မဟုတ် အမည်" style="flex:1; min-width:140px;" />
           <input id="friendPhoneInput" type="tel" placeholder="ဖုန်းနံပါတ် (Optional)" style="flex:1; min-width:130px;" />
           <button class="btn-primary btn-sm" onclick="sendFriendRequest()">+ လူအပ်မယ်</button>
         </div>
@@ -1066,6 +1055,10 @@
       <div class="media-frame" style="margin-top:10px;">
         <video id="remoteCallVideo" autoplay playsinline style="max-height:240px;"></video>
       </div>
+      <div id="localCallPreviewWrap" class="muted" style="margin-top:6px;display:none;">
+        <span>Local Preview:</span>
+        <video id="localCallVideo" autoplay playsinline muted style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--border);margin-left:6px;vertical-align:middle;"></video>
+      </div>
       <audio id="remoteCallAudio" autoplay></audio>
       <div id="incomingCallActions" class="row-wrap" style="margin-top:12px; display:none;">
         <button class="btn-ok" onclick="acceptIncomingCall()">✓ ကိုင်မယ် / လက်ခံမယ်</button>
@@ -1155,7 +1148,23 @@
     const PRESENCE_HEARTBEAT_MS = 25000;
     const PRESENCE_TTL_MS = 90000;
     const CALL_POLL_INTERVAL_MS = 2500;
-    const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+
+    // ExpressTURN + STUN config for Voice/Video Call (4G/5G/CGNAT relay)
+    const RTC_CONFIG = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        {
+          urls: [
+            "turn:free.expressturn.com:3478?transport=udp",
+            "turn:free.expressturn.com:3478?transport=tcp"
+          ],
+          username: "000000002114299599",
+          credential: "opwh2qXqIznr+ie23Zqni+P/ljE="
+        }
+      ],
+      iceTransportPolicy: "all"
+    };
 
     let dbInstance = null;
     const objectUrlCache = new Map();
@@ -1206,6 +1215,15 @@
       return String(userId || "").trim() || "MS-USER-0000";
     }
 
+    function normalizeUserKey(raw) {
+      return String(raw || "").trim().toUpperCase();
+    }
+
+    function makeDmThreadId(userA, userB) {
+      const pair = [normalizeUserKey(userA), normalizeUserKey(userB)].filter(Boolean).sort();
+      return pair.join("__");
+    }
+
     function getPrimaryDbUrl() {
       return (appData.cloud?.dbUrl || DEFAULT_CLOUD_DB_URL || "").trim().replace(/\/+$/, "");
     }
@@ -1219,7 +1237,8 @@
     async function cloudFetchAt(baseUrl, path, method = "GET", body = null) {
       if (!baseUrl) return null;
       const authQuery = appData.cloud?.apiKey ? `?auth=${encodeURIComponent(appData.cloud.apiKey)}` : "";
-      const url = `${baseUrl}/${path}.json${authQuery}`;
+      const cleanPath = String(path || "").replace(/^\/+|\/+$/g, "");
+      const url = `${baseUrl}/${cleanPath}.json${authQuery}`;
       const opts = { method, headers: { "Content-Type": "application/json" } };
       if (body !== null) opts.body = JSON.stringify(body);
       const res = await fetch(url, opts);
@@ -1544,18 +1563,6 @@
         return u.replace("/video/upload/", "/video/upload/q_auto,f_auto/");
       }
       return u;
-    }
-
-    function getVideoPosterUrl(url) {
-      const u = normalizeInputUrl(url || "");
-      if (!u || u.startsWith("blob:") || u.startsWith("data:") || isMegaUrl(u)) return "";
-      if (u.includes("res.cloudinary.com") && u.includes("/video/upload/")) {
-        return u
-          .replace("/video/upload/q_auto,f_auto/", "/video/upload/so_1,w_640,f_jpg/")
-          .replace("/video/upload/", "/video/upload/so_1,w_640,f_jpg/")
-          .replace(/\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i, ".jpg");
-      }
-      return "";
     }
 
     function optimizeFastImageUrl(url) {
@@ -1988,10 +1995,11 @@
       const senderName = getDisplayNameOrId(appData.profile.name, appData.userId);
       const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       if (targetId && targetId !== "ALL_GROUP") {
-        appData.directMessages[targetId] = appData.directMessages[targetId] || [];
-        appData.directMessages[targetId].push({ id: "dm_" + Date.now(), sender: senderName, senderId: appData.userId, text: cleanText, time: nowTime });
+        const msg = { id: "dm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), sender: senderName, senderId: appData.userId, recipientId: targetId, text: cleanText, time: nowTime };
+        appendLocalDm(targetId, msg);
+        await pushDmThreadToCloud(targetId, msg);
         addNotification(`${senderName} က ${targetName} ဆီ ${sourceLabel} ပို့လိုက်ပါသည်။`);
-        await saveData(true);
+        await saveData(false);
         openDmModal(targetId, targetName);
         return true;
       }
@@ -2081,7 +2089,7 @@
     async function clearNotifications() { appData.notifications = []; await saveData(false); renderNotifBadge(); openNotifModal(); }
     function renderNotifBadge() {
       const el = document.getElementById("notifCountBadge");
-      const total = (appData.notifications || []).length + (appData.isOwner ? (appData.pendingPosts || []).length + (appData.friendRequests || []).length : 0);
+      const total = (appData.notifications || []).length + (appData.isOwner ? (appData.pendingPosts || []).length : 0) + (appData.friendRequests || []).length;
       if (el) el.textContent = String(total);
     }
 
@@ -2196,12 +2204,109 @@
       syncMembersButtonState();
     }
 
+    async function pushFriendsEdgeToCloud(ownerId, friendObj) {
+      const rtUrl = getRealtimeDbUrl();
+      if (!rtUrl || !ownerId || !friendObj?.id) return;
+      try {
+        await cloudFetchAt(
+          rtUrl,
+          `myschool_shared/friendsByUser/${encodeURIComponent(normalizeUserKey(ownerId))}/${encodeURIComponent(normalizeUserKey(friendObj.id))}`,
+          "PUT",
+          friendObj
+        );
+      } catch (_) {}
+    }
+
+    async function deleteFriendsEdgeFromCloud(ownerId, friendId) {
+      const rtUrl = getRealtimeDbUrl();
+      if (!rtUrl || !ownerId || !friendId) return;
+      try {
+        await cloudFetchAt(
+          rtUrl,
+          `myschool_shared/friendsByUser/${encodeURIComponent(normalizeUserKey(ownerId))}/${encodeURIComponent(normalizeUserKey(friendId))}`,
+          "DELETE"
+        );
+      } catch (_) {}
+    }
+
+    async function pushFriendRequestToInbox(targetUserId, reqObj) {
+      const rtUrl = getRealtimeDbUrl();
+      const pUrl = getPrimaryDbUrl();
+      const targetKey = normalizeUserKey(targetUserId);
+      if (!targetKey || !reqObj?.id) return;
+      const targets = [rtUrl, pUrl].filter((u, i, arr) => u && arr.indexOf(u) === i);
+      for (const base of targets) {
+        await cloudFetchAt(
+          base,
+          `myschool_shared/friendRequestsByUser/${encodeURIComponent(targetKey)}/${encodeURIComponent(reqObj.id)}`,
+          "PUT",
+          reqObj
+        ).catch(() => {});
+      }
+    }
+
+    async function deleteFriendRequestFromInbox(targetUserId, reqId) {
+      const rtUrl = getRealtimeDbUrl();
+      const pUrl = getPrimaryDbUrl();
+      const targetKey = normalizeUserKey(targetUserId);
+      if (!targetKey || !reqId) return;
+      const targets = [rtUrl, pUrl].filter((u, i, arr) => u && arr.indexOf(u) === i);
+      for (const base of targets) {
+        await cloudFetchAt(
+          base,
+          `myschool_shared/friendRequestsByUser/${encodeURIComponent(targetKey)}/${encodeURIComponent(reqId)}`,
+          "DELETE"
+        ).catch(() => {});
+      }
+    }
+
+    function appendLocalDm(peerId, msg) {
+      const key = String(peerId || "").trim();
+      if (!key) return;
+      appData.directMessages = appData.directMessages || {};
+      const list = appData.directMessages[key] || [];
+      if (!list.some(m => m.id === msg.id)) {
+        list.push(msg);
+        appData.directMessages[key] = list;
+      }
+    }
+
+    async function pushDmThreadToCloud(peerId, msg) {
+      const rtUrl = getRealtimeDbUrl();
+      if (!rtUrl || !appData.userId || !peerId || !msg?.id) return;
+      const threadId = makeDmThreadId(appData.userId, peerId);
+      try {
+        await cloudFetchAt(
+          rtUrl,
+          `myschool_shared/directMessages/${encodeURIComponent(threadId)}/${encodeURIComponent(msg.id)}`,
+          "PUT",
+          msg
+        );
+      } catch (_) {}
+    }
+
+    async function deleteDmMsgFromCloud(peerId, msgId) {
+      const rtUrl = getRealtimeDbUrl();
+      if (!rtUrl || !appData.userId || !peerId || !msgId) return;
+      const threadId = makeDmThreadId(appData.userId, peerId);
+      try {
+        await cloudFetchAt(
+          rtUrl,
+          `myschool_shared/directMessages/${encodeURIComponent(threadId)}/${encodeURIComponent(msgId)}`,
+          "DELETE"
+        );
+      } catch (_) {}
+    }
+
     async function syncAllToCloud() {
       const pUrl = getPrimaryDbUrl();
       const sUrl = getRealtimeDbUrl();
       const bundle = buildSharedBundle();
-      const friendsByUser = { ...(appData.friendsByUser || {}), [appData.userId]: appData.friends || [] };
-      appData.friendsByUser = friendsByUser;
+      const friendsMap = {};
+      for (const f of (appData.friends || [])) {
+        if (f?.id) friendsMap[normalizeUserKey(f.id)] = f;
+      }
+      appData.friendsByUser = { ...(appData.friendsByUser || {}), [normalizeUserKey(appData.userId)]: friendsMap };
       const results = [];
 
       if (pUrl) {
@@ -2209,7 +2314,6 @@
           await Promise.all([
             cloudFetchAt(pUrl, "myschool_shared/posts", "PUT", bundle.posts),
             cloudFetchAt(pUrl, "myschool_shared/pendingPosts", "PUT", bundle.pendingPosts),
-            cloudFetchAt(pUrl, "myschool_shared/friendRequests", "PUT", bundle.friendRequests),
             cloudFetchAt(pUrl, "myschool_shared/chats", "PUT", bundle.chats)
           ]);
           results.push("Project A ✓");
@@ -2217,10 +2321,18 @@
       }
       if (sUrl) {
         try {
-          await Promise.all([
-            cloudFetchAt(sUrl, "myschool_shared/directMessages", "PUT", appData.directMessages || {}),
-            cloudFetchAt(sUrl, "myschool_shared/friendsByUser", "PUT", friendsByUser)
-          ]);
+          await cloudFetchAt(sUrl, `myschool_shared/friendsByUser/${encodeURIComponent(normalizeUserKey(appData.userId))}`, "PUT", friendsMap);
+          for (const [peerId, msgs] of Object.entries(appData.directMessages || {})) {
+            const threadId = makeDmThreadId(appData.userId, peerId);
+            if (!threadId || !Array.isArray(msgs)) continue;
+            const msgMap = {};
+            for (const m of msgs) {
+              if (m?.id) msgMap[m.id] = m;
+            }
+            if (Object.keys(msgMap).length) {
+              await cloudFetchAt(sUrl, `myschool_shared/directMessages/${encodeURIComponent(threadId)}`, "PUT", msgMap);
+            }
+          }
           await pushPresenceToCloud();
           results.push("Project B ✓");
         } catch (e) { results.push("Project B ✕ (" + e.message + ")"); }
@@ -2264,15 +2376,33 @@
       return false;
     }
 
-    function mergeDirectMessagesMap(localDm = {}, remoteDm = {}) {
+    function mergeDirectMessagesMap(localDm = {}, remoteThreads = {}) {
       const out = {};
-      const keys = new Set([...Object.keys(localDm || {}), ...Object.keys(remoteDm || {})]);
-      for (const k of keys) {
-        const map = new Map();
-        for (const m of [...(remoteDm?.[k] || []), ...(localDm?.[k] || [])]) {
-          if (m?.id) map.set(m.id, m);
+      for (const [k, v] of Object.entries(localDm || {})) {
+        out[k] = Array.isArray(v) ? [...v] : [];
+      }
+      const myKey = normalizeUserKey(appData.userId);
+      for (const [threadId, threadObj] of Object.entries(remoteThreads || {})) {
+        if (!threadObj || typeof threadObj !== "object") continue;
+        const parts = String(threadId || "").split("__");
+        if (parts.length !== 2) continue;
+        let peerId = "";
+        if (parts[0] === myKey) peerId = parts[1];
+        else if (parts[1] === myKey) peerId = parts[0];
+        else continue;
+        const existingList = out[peerId] || [];
+        const byId = new Map(existingList.filter(m => m?.id).map(m => [m.id, m]));
+        for (const m of Object.values(threadObj)) {
+          if (m && typeof m === "object" && m.id) {
+            const prev = byId.get(m.id);
+            byId.set(m.id, prev ? { ...prev, ...m } : m);
+          }
         }
-        out[k] = Array.from(map.values());
+        out[peerId] = Array.from(byId.values()).sort((a, b) => {
+          const ta = Number(String(a.id || "").split("_")[1] || 0);
+          const tb = Number(String(b.id || "").split("_")[1] || 0);
+          return ta - tb;
+        });
       }
       return out;
     }
@@ -2283,34 +2413,34 @@
       const hasSupa = hasSupabaseConfigured();
       if (!pUrl && !sUrl && !hasSupa) return;
 
-      let remotePosts = null, remotePending = null, remoteRequests = null, remoteChats = null;
-      let fbPresence = null, supaPresence = null, remoteDm = null, remoteFriendsByUser = null;
+      let remotePosts = null, remotePending = null, remoteChats = null;
+      let fbPresence = null, supaPresence = null, remoteDmThreads = null, remoteFriendsByUser = null, remoteInboxReqs = null;
 
       if (pUrl) {
         try {
-          const [rawPosts, rawPending, rawRequests, rawChats] = await Promise.all([
+          const [rawPosts, rawPending, rawChats] = await Promise.all([
             cloudFetchAt(pUrl, "myschool_shared/posts").catch(() => null),
             cloudFetchAt(pUrl, "myschool_shared/pendingPosts").catch(() => null),
-            cloudFetchAt(pUrl, "myschool_shared/friendRequests").catch(() => null),
             cloudFetchAt(pUrl, "myschool_shared/chats").catch(() => null)
           ]);
           remotePosts = normalizeListFromCloud(rawPosts);
           remotePending = normalizeListFromCloud(rawPending);
-          remoteRequests = normalizeListFromCloud(rawRequests);
           remoteChats = normalizeListFromCloud(rawChats);
         } catch (_) {}
       }
 
       if (sUrl) {
         try {
-          const [rawPresence, rawDm, rawFriendsByUser] = await Promise.all([
+          const [rawPresence, rawDm, rawFriendsByUser, rawInbox] = await Promise.all([
             cloudFetchAt(sUrl, "myschool_shared/presence").catch(() => null),
             cloudFetchAt(sUrl, "myschool_shared/directMessages").catch(() => null),
-            cloudFetchAt(sUrl, "myschool_shared/friendsByUser").catch(() => null)
+            cloudFetchAt(sUrl, "myschool_shared/friendsByUser").catch(() => null),
+            cloudFetchAt(sUrl, `myschool_shared/friendRequestsByUser/${encodeURIComponent(normalizeUserKey(appData.userId))}`).catch(() => null)
           ]);
           fbPresence = rawPresence && typeof rawPresence === "object" ? rawPresence : null;
-          remoteDm = rawDm && typeof rawDm === "object" ? rawDm : null;
+          remoteDmThreads = rawDm && typeof rawDm === "object" ? rawDm : null;
           remoteFriendsByUser = rawFriendsByUser && typeof rawFriendsByUser === "object" ? rawFriendsByUser : null;
+          remoteInboxReqs = rawInbox && typeof rawInbox === "object" ? Object.values(rawInbox).filter(Boolean) : [];
         } catch (_) {}
       }
 
@@ -2319,7 +2449,6 @@
         if (supaData) {
           remotePosts = remotePosts || supaData.posts;
           remotePending = remotePending || supaData.pendingPosts;
-          remoteRequests = remoteRequests || supaData.friendRequests;
           remoteChats = remoteChats || supaData.chats;
           supaPresence = supaData.presenceMap && typeof supaData.presenceMap === "object" ? supaData.presenceMap : null;
         }
@@ -2330,22 +2459,41 @@
       if (Array.isArray(remotePending) && remotePending.length > 0 && JSON.stringify(remotePending) !== JSON.stringify(appData.pendingPosts)) {
         appData.pendingPosts = remotePending; changed = true;
       }
-      if (Array.isArray(remoteRequests) && remoteRequests.length > 0 && JSON.stringify(remoteRequests) !== JSON.stringify(appData.friendRequests)) {
-        appData.friendRequests = remoteRequests; changed = true;
-      }
       if (Array.isArray(remoteChats) && remoteChats.length > 0 && JSON.stringify(remoteChats) !== JSON.stringify(appData.chats)) {
         appData.chats = remoteChats; changed = true;
       }
-      if (remoteDm) {
-        const mergedDm = mergeDirectMessagesMap(appData.directMessages, remoteDm);
+      if (Array.isArray(remoteInboxReqs)) {
+        const prevReqIds = new Set((appData.friendRequests || []).map(r => r.id));
+        const reqMap = new Map();
+        for (const r of remoteInboxReqs) {
+          if (r?.id) {
+            reqMap.set(r.id, r);
+            if (!prevReqIds.has(r.id) && r.fromId !== appData.userId) {
+              addNotification(`👋 ${r.fromName || r.fromId} က Friend Request ပို့ထားပါသည်။`);
+            }
+          }
+        }
+        const nextReqs = Array.from(reqMap.values());
+        if (JSON.stringify(nextReqs) !== JSON.stringify(appData.friendRequests)) {
+          appData.friendRequests = nextReqs; changed = true;
+        }
+      }
+      if (remoteDmThreads) {
+        const mergedDm = mergeDirectMessagesMap(appData.directMessages, remoteDmThreads);
         if (JSON.stringify(mergedDm) !== JSON.stringify(appData.directMessages)) { appData.directMessages = mergedDm; changed = true; }
       }
       if (remoteFriendsByUser) {
         appData.friendsByUser = { ...(appData.friendsByUser || {}), ...remoteFriendsByUser };
-        const incomingFriends = remoteFriendsByUser[appData.userId];
-        if (Array.isArray(incomingFriends) && incomingFriends.length) {
-          const map = new Map();
-          for (const f of [...(appData.friends || []), ...incomingFriends]) if (f?.id) map.set(f.id, f);
+        const myEdges = remoteFriendsByUser[appData.userId] || remoteFriendsByUser[normalizeUserKey(appData.userId)];
+        if (myEdges && typeof myEdges === "object") {
+          const edgeList = Array.isArray(myEdges) ? myEdges : Object.values(myEdges);
+          const map = new Map((appData.friends || []).filter(f => f?.id).map(f => [normalizeUserKey(f.id), f]));
+          for (const f of edgeList) {
+            if (f?.id) {
+              const k = normalizeUserKey(f.id);
+              map.set(k, { ...map.get(k), ...f, id: k });
+            }
+          }
           const mergedF = Array.from(map.values());
           if (JSON.stringify(mergedF) !== JSON.stringify(appData.friends)) { appData.friends = mergedF; changed = true; }
         }
@@ -2365,16 +2513,31 @@
       if (document.getElementById("membersModal")?.classList.contains("open")) openMembersModal();
     }
 
-    // --- WebRTC Voice / Video Call via Project B ---
+    // --- WebRTC Voice / Video Call via ExpressTURN + Project B ---
     function createPeerConnection(remoteId, callId) {
       const pc = new RTCPeerConnection(RTC_CONFIG);
       pc.onicecandidate = (e) => {
         if (e.candidate) {
-          cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(remoteId)}/candidates/${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, "PUT", {
-            from: appData.userId,
-            callId,
-            candidate: e.candidate
-          }).catch(() => null);
+          cloudFetchAt(
+            getRealtimeDbUrl(),
+            `myschool_shared/calls/${encodeURIComponent(normalizeUserKey(remoteId))}/candidates/${encodeURIComponent(normalizeUserKey(appData.userId))}/${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            "PUT",
+            {
+              from: appData.userId,
+              callId,
+              candidate: e.candidate
+            }
+          ).catch(() => null);
+        }
+      };
+      pc.onconnectionstatechange = () => {
+        const lbl = document.getElementById("callStateLabel");
+        if (!lbl || !activeCallSession || activeCallSession.incomingData) return;
+        if (pc.connectionState === "connected") {
+          stopRingtoneLoop();
+          lbl.textContent = "Connected";
+        } else if (pc.connectionState === "failed") {
+          lbl.textContent = "Connection Failed";
         }
       };
       pc.ontrack = (e) => {
@@ -2388,16 +2551,23 @@
       return pc;
     }
 
+    function setLocalCallPreview(stream, show) {
+      const wrap = document.getElementById("localCallPreviewWrap");
+      const vid = document.getElementById("localCallVideo");
+      if (vid) vid.srcObject = show ? stream : null;
+      if (wrap) wrap.style.display = show && stream ? "block" : "none";
+    }
+
     async function startCall(friendId, friendName, callType = "voice") {
       try {
         const isVideo = callType === "video";
         if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
         camStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: isVideo ? { facingMode: liveFacingMode } : false });
-        const previewVid = document.getElementById("liveVideoEl");
-        if (previewVid && isVideo) previewVid.srcObject = camStream;
+        setLocalCallPreview(camStream, isVideo);
 
         const callId = "call_" + Date.now();
-        activeCallSession = { callId, remoteId: friendId, remoteName: friendName, isCaller: true, type: callType, appliedCandidates: new Set() };
+        const remoteKey = normalizeUserKey(friendId);
+        activeCallSession = { callId, remoteId: friendId, remoteKey, remoteName: friendName, isCaller: true, type: callType, appliedCandidates: new Set(), startedAt: Date.now() };
 
         peerConnection = createPeerConnection(friendId, callId);
         camStream.getTracks().forEach(t => peerConnection.addTrack(t, camStream));
@@ -2405,7 +2575,7 @@
         const offer = await peerConnection.createOffer();
         await peerConnection.setLocalDescription(offer);
 
-        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(friendId)}`, "PUT", {
+        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(remoteKey)}/session`, "PUT", {
           callId,
           fromId: appData.userId,
           fromName: getDisplayNameOrId(appData.profile?.name, appData.userId),
@@ -2432,10 +2602,13 @@
       if (!activeCallSession?.incomingData) return;
       stopRingtoneLoop();
       const data = activeCallSession.incomingData;
+      const myKey = normalizeUserKey(appData.userId);
+      const callerKey = normalizeUserKey(data.fromId);
       try {
         const isVideo = data.type === "video";
         if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
         camStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: isVideo ? { facingMode: liveFacingMode } : false });
+        setLocalCallPreview(camStream, isVideo);
 
         peerConnection = createPeerConnection(data.fromId, data.callId);
         camStream.getTracks().forEach(t => peerConnection.addTrack(t, camStream));
@@ -2444,16 +2617,22 @@
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
-        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(appData.userId)}`, "PUT", {
+        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(myKey)}/session`, "PUT", {
           ...data,
           status: "accepted",
           answer,
           updatedAt: Date.now()
         });
 
-        activeCallSession.isCaller = false;
-        activeCallSession.remoteId = data.fromId;
-        activeCallSession.callId = data.callId;
+        activeCallSession = {
+          callId: data.callId,
+          remoteId: data.fromId,
+          remoteKey: callerKey,
+          remoteName: data.fromName || data.fromId,
+          isCaller: false,
+          type: data.type,
+          appliedCandidates: new Set()
+        };
         showCallModal(`${isVideo ? "📹" : "📞"} ${data.fromName || data.fromId}`, "Connected", false);
       } catch (err) {
         alert("Call လက်ခံမရပါ: " + err.message);
@@ -2463,20 +2642,33 @@
 
     async function rejectIncomingCall() {
       stopRingtoneLoop();
-      await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(appData.userId)}`, "DELETE").catch(() => null);
+      const myKey = normalizeUserKey(appData.userId);
+      const callerKey = normalizeUserKey(activeCallSession?.incomingData?.fromId || "");
+      await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(myKey)}/session`, "PUT", { status: "rejected", updatedAt: Date.now() }).catch(() => null);
+      if (callerKey) {
+        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(callerKey)}/session`, "PUT", { status: "rejected", updatedAt: Date.now() }).catch(() => null);
+      }
       endCall(false);
     }
 
     async function endCall(notifyRemote = true) {
       stopRingtoneLoop();
-      if (notifyRemote && activeCallSession?.remoteId) {
-        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(activeCallSession.remoteId)}`, "DELETE").catch(() => null);
+      const myKey = normalizeUserKey(appData.userId);
+      const remoteKey = normalizeUserKey(activeCallSession?.remoteId || activeCallSession?.incomingData?.fromId || "");
+      if (notifyRemote && remoteKey) {
+        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(remoteKey)}/session`, "PUT", { status: "ended", updatedAt: Date.now() }).catch(() => null);
+        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(remoteKey)}/candidates/${encodeURIComponent(myKey)}`, "DELETE").catch(() => null);
       }
-      if (appData.userId) {
-        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(appData.userId)}`, "DELETE").catch(() => null);
+      if (myKey) {
+        await cloudFetchAt(getRealtimeDbUrl(), `myschool_shared/calls/${encodeURIComponent(myKey)}`, "DELETE").catch(() => null);
       }
       if (peerConnection) { peerConnection.close(); peerConnection = null; }
       if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+      setLocalCallPreview(null, false);
+      const remVid = document.getElementById("remoteCallVideo");
+      const remAud = document.getElementById("remoteCallAudio");
+      if (remVid) remVid.srcObject = null;
+      if (remAud) remAud.srcObject = null;
       activeCallSession = null;
       isMuted = false;
       isCamOff = false;
@@ -2504,43 +2696,68 @@
       document.getElementById("callModal").classList.add("open");
     }
 
+    async function applyCandidatesFromBucket(bucket, prefix) {
+      if (!bucket || typeof bucket !== "object" || !peerConnection?.remoteDescription || !activeCallSession) return;
+      for (const [k, c] of Object.entries(bucket)) {
+        const key = `${prefix}:${k}`;
+        if (activeCallSession.appliedCandidates.has(key)) continue;
+        if (c?.candidate) {
+          activeCallSession.appliedCandidates.add(key);
+          await peerConnection.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => null);
+        }
+      }
+    }
+
     async function pollCallSignaling() {
       if (!appData.userId) return;
       const rtUrl = getRealtimeDbUrl();
       if (!rtUrl) return;
-      const myCall = await cloudFetchAt(rtUrl, `myschool_shared/calls/${encodeURIComponent(appData.userId)}`).catch(() => null);
+      const myKey = normalizeUserKey(appData.userId);
+      const myNode = await cloudFetchAt(rtUrl, `myschool_shared/calls/${encodeURIComponent(myKey)}`).catch(() => null);
+      const mySession = myNode?.session || null;
 
-      if (myCall?.candidates && peerConnection?.remoteDescription) {
-        for (const [k, c] of Object.entries(myCall.candidates)) {
-          if (activeCallSession && !activeCallSession.appliedCandidates.has(k) && c?.candidate) {
-            activeCallSession.appliedCandidates.add(k);
-            await peerConnection.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => null);
-          }
+      if (activeCallSession && !activeCallSession.incomingData && mySession) {
+        if (mySession.status === "ended" || mySession.status === "rejected") {
+          alert(mySession.status === "rejected" ? "တစ်ဖက်မှ Call ငြင်းလိုက်ပါသည်။" : "Call ချသွားပါပြီ။");
+          await endCall(false);
+          return;
         }
       }
 
-      if (myCall?.status === "ringing" && myCall.fromId !== appData.userId && !activeCallSession) {
-        activeCallSession = { incomingData: myCall, appliedCandidates: new Set() };
-        addNotification(`📲 Incoming ${myCall.type} call from ${myCall.fromName || myCall.fromId}`);
+      if (mySession?.status === "ringing" && normalizeUserKey(mySession.fromId) !== myKey && !activeCallSession) {
+        activeCallSession = { incomingData: mySession, appliedCandidates: new Set() };
+        addNotification(`📲 Incoming ${mySession.type} call from ${mySession.fromName || mySession.fromId}`);
         startRingtoneLoop();
-        showCallModal(`📲 ${myCall.fromName || myCall.fromId} (${myCall.type})`, "Incoming", true);
+        showCallModal(`📲 ${mySession.fromName || mySession.fromId} (${mySession.type})`, "Incoming", true);
+        return;
       }
 
-      if (activeCallSession?.isCaller && activeCallSession.remoteId) {
-        const targetCall = await cloudFetchAt(rtUrl, `myschool_shared/calls/${encodeURIComponent(activeCallSession.remoteId)}`).catch(() => null);
-        if (targetCall?.answer && peerConnection && !peerConnection.currentRemoteDescription) {
-          stopRingtoneLoop();
-          await peerConnection.setRemoteDescription(new RTCSessionDescription(targetCall.answer));
-          document.getElementById("callStateLabel").textContent = "Connected";
-        }
-        if (targetCall?.candidates && peerConnection?.remoteDescription) {
-          for (const [k, c] of Object.entries(targetCall.candidates)) {
-            if (!activeCallSession.appliedCandidates.has(k) && c?.candidate) {
-              activeCallSession.appliedCandidates.add(k);
-              await peerConnection.addIceCandidate(new RTCIceCandidate(c.candidate)).catch(() => null);
-            }
+      if (activeCallSession && !activeCallSession.incomingData && activeCallSession.remoteKey) {
+        const callerBucket = myNode?.candidates?.[activeCallSession.remoteKey];
+        await applyCandidatesFromBucket(callerBucket, "in");
+
+        const targetNode = await cloudFetchAt(rtUrl, `myschool_shared/calls/${encodeURIComponent(activeCallSession.remoteKey)}`).catch(() => null);
+        const targetSession = targetNode?.session || null;
+
+        if (activeCallSession.isCaller && targetSession?.callId === activeCallSession.callId) {
+          if (targetSession.status === "rejected") {
+            alert("တစ်ဖက်မှ Call ငြင်းလိုက်ပါသည်။");
+            await endCall(false);
+            return;
+          }
+          if (targetSession.status === "ended") {
+            alert("Call ချသွားပါပြီ။");
+            await endCall(false);
+            return;
+          }
+          if (targetSession.answer && peerConnection && !peerConnection.currentRemoteDescription) {
+            stopRingtoneLoop();
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(targetSession.answer));
+            document.getElementById("callStateLabel").textContent = "Connected";
           }
         }
+        const remoteBucket = targetNode?.candidates?.[myKey];
+        await applyCandidatesFromBucket(remoteBucket, "out");
       }
     }
 
@@ -2603,17 +2820,18 @@
           const bundle = buildSharedBundle();
           const pUrl = getPrimaryDbUrl();
           const sUrl = getRealtimeDbUrl();
-          const friendsByUser = { ...(appData.friendsByUser || {}), [appData.userId]: appData.friends || [] };
-          appData.friendsByUser = friendsByUser;
+          const friendsMap = {};
+          for (const f of (appData.friends || [])) {
+            if (f?.id) friendsMap[normalizeUserKey(f.id)] = f;
+          }
+          appData.friendsByUser = { ...(appData.friendsByUser || {}), [normalizeUserKey(appData.userId)]: friendsMap };
           if (pUrl) {
             cloudFetchAt(pUrl, "myschool_shared/posts", "PUT", bundle.posts).catch(() => {});
             cloudFetchAt(pUrl, "myschool_shared/pendingPosts", "PUT", bundle.pendingPosts).catch(() => {});
-            cloudFetchAt(pUrl, "myschool_shared/friendRequests", "PUT", bundle.friendRequests).catch(() => {});
             cloudFetchAt(pUrl, "myschool_shared/chats", "PUT", bundle.chats).catch(() => {});
           }
           if (sUrl) {
-            cloudFetchAt(sUrl, "myschool_shared/directMessages", "PUT", appData.directMessages || {}).catch(() => {});
-            cloudFetchAt(sUrl, "myschool_shared/friendsByUser", "PUT", friendsByUser).catch(() => {});
+            cloudFetchAt(sUrl, `myschool_shared/friendsByUser/${encodeURIComponent(normalizeUserKey(appData.userId))}`, "PUT", friendsMap).catch(() => {});
           }
           if (hasSupabaseConfigured()) pushSharedToSupabase(bundle).catch(() => {});
         }
@@ -2627,20 +2845,21 @@
     }
     function isFriendWith(target) {
       if (!target) return false;
-      if (target === appData.userId || target === appData.profile.name) return true;
-      return (appData.friends || []).some(f => f.id === target || f.name === target);
+      const tKey = normalizeUserKey(target);
+      if (tKey === normalizeUserKey(appData.userId) || target === appData.profile.name) return true;
+      return (appData.friends || []).some(f => normalizeUserKey(f.id) === tKey || f.name === target);
     }
     function canViewPost(p) {
       if ((p.approvalStatus || "approved") !== "approved") return false;
       const vis = p.visibility || "public";
-      if (appData.isOwner || p.authorId === appData.userId || (p.author && p.author === appData.profile.name)) return true;
+      if (appData.isOwner || normalizeUserKey(p.authorId) === normalizeUserKey(appData.userId) || (p.author && p.author === appData.profile.name)) return true;
       if (vis === "public") return true;
       if (vis === "private") return false;
       return isFriendWith(p.authorId) || isFriendWith(p.author);
     }
     function canManagePost(p) {
       if (!p) return false;
-      return appData.isOwner || (p.authorId && p.authorId === appData.userId) || (p.author && appData.profile?.name && p.author === appData.profile.name);
+      return appData.isOwner || (p.authorId && normalizeUserKey(p.authorId) === normalizeUserKey(appData.userId)) || (p.author && appData.profile?.name && p.author === appData.profile.name);
     }
 
     function openPage(pageKey) {
@@ -2999,9 +3218,10 @@
       const playableUrl = cloudAudioUrl || draft.audioUrl;
       appData.voices.unshift({ id: "v_" + Date.now(), sender: senderName, toId: draft.toId, toName: draft.toName, audioUrl: playableUrl, time: nowTime });
       if (draft.toId && draft.toId !== "ALL_GROUP") {
-        appData.directMessages[draft.toId] = appData.directMessages[draft.toId] || [];
-        appData.directMessages[draft.toId].push({ id: "dm_" + Date.now(), sender: senderName, senderId: appData.userId, text: `🎤 Voice Message (${draft.toName})`, audioUrl: playableUrl, time: nowTime });
-        recordedVoiceDraft = null; updateVoiceDraftUi(); await saveData(true); renderVoices(); openDmModal(draft.toId, draft.toName); return;
+        const msg = { id: "dm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), sender: senderName, senderId: appData.userId, recipientId: draft.toId, text: `🎤 Voice Message (${draft.toName})`, audioUrl: playableUrl, time: nowTime };
+        appendLocalDm(draft.toId, msg);
+        await pushDmThreadToCloud(draft.toId, msg);
+        recordedVoiceDraft = null; updateVoiceDraftUi(); await saveData(false); renderVoices(); openDmModal(draft.toId, draft.toName); return;
       }
       appData.chats.push({ id: "ch_" + Date.now(), sender: senderName, senderId: appData.userId, text: "🎤 Voice Message", mediaType: "audio", mediaUrl: playableUrl, time: nowTime });
       recordedVoiceDraft = null; updateVoiceDraftUi(); await saveData(true); renderVoices(); renderFriendsAndChat(); openPage("chat");
@@ -3046,37 +3266,66 @@
     async function sendFriendRequest() {
       const inp = document.getElementById("friendTargetInput");
       const phoneInp = document.getElementById("friendPhoneInput");
-      const target = inp.value.trim();
+      const rawTarget = inp.value.trim();
+      const targetId = normalizeUserKey(rawTarget);
       const phone = phoneInp?.value.trim() || "";
-      if (!target || target === appData.userId || isFriendWith(target)) return;
-      appData.friendRequests.push({ id: "freq_" + Date.now(), fromId: appData.userId, fromName: getDisplayNameOrId(appData.profile.name, appData.userId), targetName: target, phone, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
-      appData.friends.push({ id: target, name: target, phone, addedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+      if (!targetId || targetId === normalizeUserKey(appData.userId)) return;
+      const senderName = getDisplayNameOrId(appData.profile.name, appData.userId);
+      const reqObj = {
+        id: "freq_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        fromId: appData.userId,
+        fromName: senderName,
+        toId: targetId,
+        targetName: rawTarget,
+        phone,
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      };
+      await pushFriendRequestToInbox(targetId, reqObj);
+      if (!isFriendWith(targetId)) {
+        const friendEntry = { id: targetId, name: rawTarget, phone, addedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) };
+        appData.friends.push(friendEntry);
+        await pushFriendsEdgeToCloud(appData.userId, friendEntry);
+      }
       inp.value = ""; if (phoneInp) phoneInp.value = "";
-      await saveData(true); renderFriendsAndChat(); renderVoiceFriendOptions(); renderNotifBadge();
-      alert("လူအပ်ပြီးပါပြီ (Friend Invite ပို့ပြီးပါပြီ)!");
+      await saveData(false); renderFriendsAndChat(); renderVoiceFriendOptions(); renderNotifBadge();
+      alert("လူအပ်ပြီးပါပြီ (တစ်ဖက် Inbox သို့ Friend Request ပို့ပြီးပါပြီ)!");
     }
 
     async function deleteFriend(friendId, friendName = "") {
       if (!confirm(`${friendName || friendId} ကို ဖျက်မှာ သေချာလား?`)) return;
-      appData.friends = appData.friends.filter(f => String(f.id) !== String(friendId));
+      appData.friends = appData.friends.filter(f => normalizeUserKey(f.id) !== normalizeUserKey(friendId));
       delete appData.directMessages[friendId];
-      if (activeDmTarget?.id === friendId) closeDmModal();
-      await saveData(true); renderFriendsAndChat(); renderVoiceFriendOptions();
+      await deleteFriendsEdgeFromCloud(appData.userId, friendId);
+      if (activeDmTarget && normalizeUserKey(activeDmTarget.id) === normalizeUserKey(friendId)) closeDmModal();
+      await saveData(false); renderFriendsAndChat(); renderVoiceFriendOptions();
     }
 
     async function acceptFriendRequest(reqId) {
       const idx = appData.friendRequests.findIndex(r => r.id === reqId);
       if (idx === -1) return;
       const req = appData.friendRequests.splice(idx, 1)[0];
-      const fKey = req.fromId || req.fromName;
-      if (!isFriendWith(fKey)) appData.friends.push({ id: fKey, name: req.fromName || req.fromId, phone: req.phone || "", addedAt: "ယခု" });
-      await saveData(true); renderFriendsAndChat(); renderVoiceFriendOptions();
+      const fKey = normalizeUserKey(req.fromId || req.fromName);
+      const fLabel = req.fromName || req.fromId;
+      if (fKey && !isFriendWith(fKey)) {
+        const myEdge = { id: fKey, name: fLabel, phone: req.phone || "", addedAt: "ယခု" };
+        appData.friends.push(myEdge);
+        await pushFriendsEdgeToCloud(appData.userId, myEdge);
+        const reciprocalEdge = {
+          id: appData.userId,
+          name: getDisplayNameOrId(appData.profile?.name, appData.userId),
+          phone: appData.profile?.phone || "",
+          addedAt: "ယခု"
+        };
+        await pushFriendsEdgeToCloud(fKey, reciprocalEdge);
+      }
+      await deleteFriendRequestFromInbox(appData.userId, reqId);
+      await saveData(false); renderFriendsAndChat(); renderVoiceFriendOptions(); renderNotifBadge();
     }
 
     function isUserOnline(uid, uname) {
       if (!appData.activeStatusOn) return false;
-      if (uid === appData.userId || uname === appData.profile.name) return true;
-      const p = appData.presenceMap?.[uid] || appData.presenceMap?.[uname];
+      if (normalizeUserKey(uid) === normalizeUserKey(appData.userId) || uname === appData.profile.name) return true;
+      const p = appData.presenceMap?.[uid] || appData.presenceMap?.[normalizeUserKey(uid)] || appData.presenceMap?.[uname];
       return p && typeof p.online === "boolean" ? (p.online && (Date.now() - (p.updatedAt || 0) < PRESENCE_TTL_MS)) : (isFriendWith(uid) || isFriendWith(uname));
     }
 
@@ -3084,15 +3333,16 @@
       activeDmTarget = { id: friendId, name: friendName || friendId };
       document.getElementById("dmTitle").textContent = `✉ ${activeDmTarget.name}`;
       renderDmMessages(); document.getElementById("dmModal").classList.add("open");
+      pullSharedFromCloud(false);
     }
     function closeDmModal() { activeDmTarget = null; document.getElementById("dmModal").classList.remove("open"); }
 
     function renderDmMessages() {
       const box = document.getElementById("dmMessagesBox");
       if (!box || !activeDmTarget) return;
-      const list = appData.directMessages[activeDmTarget.id] || [];
+      const list = appData.directMessages[activeDmTarget.id] || appData.directMessages[normalizeUserKey(activeDmTarget.id)] || [];
       box.innerHTML = list.length ? list.map((m, idx) => {
-        const isMine = (m.senderId && m.senderId === appData.userId) || (!m.senderId && m.side !== "left");
+        const isMine = (m.senderId && normalizeUserKey(m.senderId) === normalizeUserKey(appData.userId)) || (!m.senderId && m.side !== "left");
         return `<div class="dm-msg-row ${isMine ? "right" : "left"}"><div class="muted"><strong>${esc(m.sender || "")}</strong> • ${esc(m.time || "")}</div><div style="margin-top:3px;">${esc(m.text)}</div>${m.audioUrl ? `<audio controls src="${esc(m.audioUrl)}" style="width:100%;margin-top:6px;"></audio>` : ""}${isMine || appData.isOwner ? `<div class="row-wrap" style="margin-top:6px;justify-content:flex-end;"><button class="btn-sm" onclick="editDirectMessage('${esc(m.id)}',${idx})">✏️</button><button class="btn-warn btn-sm" onclick="deleteDirectMessage('${esc(m.id)}',${idx})">🗑</button></div>` : ""}</div>`;
       }).join("") : `<p class="muted">တစ်ယောက်ချင်း စာ မရှိသေးပါ။</p>`;
       box.scrollTop = box.scrollHeight;
@@ -3103,10 +3353,18 @@
       const inp = document.getElementById("dmInput");
       const txt = inp.value.trim();
       if (!txt) return;
-      const key = activeDmTarget.id;
-      appData.directMessages[key] = appData.directMessages[key] || [];
-      appData.directMessages[key].push({ id: "dm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), sender: getDisplayNameOrId(appData.profile.name, appData.userId), senderId: appData.userId, text: txt, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
-      inp.value = ""; await saveData(true); renderDmMessages();
+      const peerId = activeDmTarget.id;
+      const msg = {
+        id: "dm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        sender: getDisplayNameOrId(appData.profile.name, appData.userId),
+        senderId: appData.userId,
+        recipientId: peerId,
+        text: txt,
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      };
+      appendLocalDm(peerId, msg);
+      await pushDmThreadToCloud(peerId, msg);
+      inp.value = ""; await saveData(false); renderDmMessages();
     }
 
     function findDmIndex(list, msgId, fallbackIdx) {
@@ -3114,17 +3372,25 @@
       return (fallbackIdx >= 0 && fallbackIdx < list.length) ? fallbackIdx : -1;
     }
     async function editDirectMessage(msgId, idx) {
-      const list = appData.directMessages[activeDmTarget?.id] || [];
+      const peerId = activeDmTarget?.id;
+      const list = appData.directMessages[peerId] || [];
       const i = findDmIndex(list, msgId, idx);
       if (i === -1) return;
       const next = prompt("ပြင်ဆင်ရန်:", list[i].text);
-      if (next?.trim()) { list[i].text = next.trim(); list[i].edited = true; await saveData(true); renderDmMessages(); }
+      if (next?.trim()) {
+        list[i].text = next.trim(); list[i].edited = true;
+        await pushDmThreadToCloud(peerId, list[i]);
+        await saveData(false); renderDmMessages();
+      }
     }
     async function deleteDirectMessage(msgId, idx) {
-      const list = appData.directMessages[activeDmTarget?.id] || [];
+      const peerId = activeDmTarget?.id;
+      const list = appData.directMessages[peerId] || [];
       const i = findDmIndex(list, msgId, idx);
       if (i === -1 || !confirm("ဖျက်မှာ သေချာလား?")) return;
-      list.splice(i, 1); await saveData(true); renderDmMessages();
+      const removed = list.splice(i, 1)[0];
+      if (removed?.id) await deleteDmMsgFromCloud(peerId, removed.id);
+      await saveData(false); renderDmMessages();
     }
 
     function openChatCameraPicker() { const inp = document.getElementById("chatCameraInput"); inp.value = ""; inp.click(); }
@@ -3144,7 +3410,7 @@
     function renderFriendsAndChat() {
       document.getElementById("myInviteCodeBox").textContent = appData.userId;
       document.getElementById("friendRequestsBox").innerHTML = appData.friendRequests.length
-        ? appData.friendRequests.map(r => `<div class="chat-bubble row" style="margin-bottom:6px;"><span>${esc(r.fromName || r.fromId)} → ${esc(r.targetName || "")}</span><button class="btn-ok btn-sm" onclick="acceptFriendRequest('${esc(r.id)}')">လက်ခံမယ်</button></div>`).join("")
+        ? appData.friendRequests.map(r => `<div class="chat-bubble row" style="margin-bottom:6px;"><span>${esc(r.fromName || r.fromId)} → ${esc(r.targetName || appData.userId)}</span><button class="btn-ok btn-sm" onclick="acceptFriendRequest('${esc(r.id)}')">လက်ခံမယ်</button></div>`).join("")
         : `<p class="muted">တောင်းဆိုချက် မရှိပါ။</p>`;
       document.getElementById("friendsCountLabel").textContent = String(appData.friends.length);
       document.getElementById("friendsListBox").innerHTML = appData.friends.length
